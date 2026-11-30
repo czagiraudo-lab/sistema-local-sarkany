@@ -258,8 +258,19 @@ function sacLia(y, m) {
   return c.monto / 12;
 }
 let archivosRecibo = [];
+// Gastos: cada pago cuenta en el mes que paga (si no se dijo, en el mes en que se anotó).
+const mesDe = g => (g.mes || g.fecha || '').slice(0, 7);
+function pagadoEnMes(y, m) { const k = mesKey(y, m); return S.gastos.filter(g => mesDe(g) === k).reduce((s, g) => s + Number(g.monto || 0), 0); }
+function mesesTemporada(hasta) { const r = []; for (let d = new Date(T.ini.getFullYear(), T.ini.getMonth(), 1); d <= hasta; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) r.push(d); return r; }
+function gastosDelMes(y, m) {
+  const pagado = pagadoEnMes(y, m);
+  if (new Date(y, m, 1) <= HOY) return pagado;
+  const v = mesesTemporada(HOY).map(d => pagadoEnMes(d.getFullYear(), d.getMonth())).filter(x => x > 0);
+  return Math.max(pagado, v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0);
+}
+const yLista = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1] : a.join('');
 function gastoMes(y, m) {
-  const iniMes = new Date(y, m, 1), finMes = new Date(y, m + 1, 0), fijos = S.fijos.filter(g => (!g.desde || s2d(g.desde) <= finMes) && (!g.hasta || s2d(g.hasta) >= iniMes)).reduce((s, g) => s + mensual(g), 0), emp = costoLia(y, m).monto, an = sueldoAnalia(y, m);
+  const iniMes = new Date(y, m, 1), finMes = new Date(y, m + 1, 0), fijos = gastosDelMes(y, m), emp = costoLia(y, m).monto, an = sueldoAnalia(y, m);
   return {fijos, emp, empSac: sacLia(y, m), an, anSac: an / 12};
 }
 function gastosRango(desde, hasta) {
@@ -268,7 +279,7 @@ function gastosRango(desde, hasta) {
     const dim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(), g = gastoMes(d.getFullYear(), d.getMonth());
     for (const k of ['fijos', 'emp', 'empSac', 'an', 'anSac']) t[k] += g[k] / dim;
   }
-  t.variables = S.gastos.filter(g => g.tipo === 'variable' && s2d(g.fecha) >= desde && s2d(g.fecha) <= hasta).reduce((s, g) => s + g.monto, 0);
+  t.variables = 0;  // los gastos ya van en su mes, dentro de fijos
   t.total = t.fijos + t.emp + t.empSac + t.an + t.anSac + t.variables;
   return t;
 }
@@ -276,7 +287,9 @@ function gastosRango(desde, hasta) {
 function faltaParaResultado() {
   const primera = S.ventas.map(v => v.fecha).sort()[0], f = [];
   if (!primera || s2d(primera) > addDays(T.ini, 7)) f.push({que: 'Las ventas desde el ' + fechaLarga(T.ini), como: 'Las va a traer el Excel de Caja de Analía. El sistema tiene las ventas ' + (primera ? 'desde el ' + fechaLarga(s2d(primera)) : 'desde hoy') + '.'});
-  if (!S.fijos.length) f.push({que: 'Los gastos que se repiten', como: 'Alquiler, servicios, contador, CAPIF: se cargan una vez en Gastos, con «Todos los meses».'});
+  const iniHoy = new Date(HOY.getFullYear(), HOY.getMonth(), 1);
+  const sinAlq = mesesTemporada(HOY).filter(d => (d < iniHoy || HOY.getDate() > 10) && !S.gastos.some(g => mesDe(g) === mesKey(d.getFullYear(), d.getMonth()) && /alquil/i.test(g.concepto)));
+  if (sinAlq.length) f.push({que: 'El alquiler de ' + yLista(sinAlq.map(d => MESES[d.getMonth()])), como: 'Se carga en Gastos con el mes que paga, igual que los servicios y el contador.'});
   return f;
 }
 function estadoTemporada() {
@@ -317,7 +330,7 @@ async function cargar() {
   cuentas.forEach(c => { const m = {id: c.id, fecha: c.fecha, detalle: c.detalle || '', cargo: nn(c.cargo), pago: nn(c.pago)}; if (c.tipo === 'cliente') (x.ctas.clientes[c.cliente] = x.ctas.clientes[c.cliente] || []).push(m); else x.ctas[c.tipo].push(m); });
   x.retiros = retiros.map(r => ({id: r.id, fecha: r.fecha, monto: nn(r.monto)}));
   x.usos = usos.map(u => ({id: u.id, fecha: u.fecha, monto: nn(u.monto), destino: u.destino, detalle: u.detalle || ''}));
-  x.gastos = gastos.map(g => ({id: g.id, fecha: g.fecha, concepto: g.concepto, monto: nn(g.monto), tipo: g.tipo}));
+  x.gastos = gastos.map(g => ({id: g.id, fecha: g.fecha, concepto: g.concepto, monto: nn(g.monto), tipo: g.tipo, mes: g.mes}));
   x.fijos = fijos.map(f => ({id: f.id, concepto: f.concepto, monto: nn(f.monto), cada: f.cada || 'mes', desde: f.desde, hasta: f.hasta}));
   x.recibos = recibos.map(r => ({mes: r.mes, sueldo: nn(r.sueldo), cargas: nn(r.cargas), sac: nn(r.sac), remun: nn(r.remun), archivos: r.archivos || []}));
   x.facturas = facturas.map(f => ({tipo: f.tipo, nro: f.nro, fecha: f.fecha, items: f.items, desc: nn(f.descuento), ejemplo: f.ejemplo}));
@@ -796,7 +809,6 @@ function vCompras() {
 
 function vGastos() {
   const gm = gastoMes(HOY.getFullYear(), HOY.getMonth());
-  const lista = [...S.gastos].sort((a, b) => b.fecha < a.fecha ? -1 : 1).slice(0, 30);
   const meses = [];
   for (let d = new Date(T.ini.getFullYear(), T.ini.getMonth(), 1); d <= HOY; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) meses.push(d);
   const filasLia = meses.map(d => {
@@ -805,37 +817,23 @@ function vGastos() {
       <td>${r ? `<span class="pill">Recibo cargado</span>${r.archivos && r.archivos.length ? `<div class="small muted">${r.archivos.map(esc).join(', ')}</div>` : ''}` : '<span class="pill warn">Estimado</span>'}</td></tr>`;
   }).reverse().join('');
   const mesesOpts = meses.map(d => `<option value="${mesKey(d.getFullYear(), d.getMonth())}">${MESES[d.getMonth()]} ${d.getFullYear()}</option>`).reverse().join('');
-  const vigente = g => (!g.desde || s2d(g.desde) <= HOY) && (!g.hasta || s2d(g.hasta) >= HOY);
-  const porMes = S.fijos.filter(vigente).reduce((s, g) => s + mensual(g), 0);
-  const orden = S.fijos.map((f, i) => i).sort((a, b) => S.fijos[a].concepto.localeCompare(S.fijos[b].concepto) || ((S.fijos[b].desde || '') > (S.fijos[a].desde || '') ? 1 : -1));
-  const iniMesHoy = d2s(new Date(HOY.getFullYear(), HOY.getMonth(), 1));
+  const opMes = mesesTemporada(new Date(HOY.getFullYear(), HOY.getMonth() + 1, 1)).reverse(), hoyK = mesKey(HOY.getFullYear(), HOY.getMonth());
+  const grupos = {}; S.gastos.forEach(g => (grupos[mesDe(g)] = grupos[mesDe(g)] || []).push(g));
+  const claves = Object.keys(grupos).sort().reverse(), conceptos = [...new Set(S.gastos.map(g => g.concepto))].sort();
+  const nombreMes = k => { const [a, m] = k.split('-').map(Number); return MESES[m - 1][0].toUpperCase() + MESES[m - 1].slice(1) + ' ' + a; };
   return `<section class="card"><h2>Gastos</h2>
-    <p class="small muted">Cada gasto se carga una sola vez. Si se repite, elegí cada cuánto y el sistema lo cuenta solo desde esa fecha. Los sueldos no van acá: Lia se carga con su recibo y el de Analía se calcula solo.</p>
+    <p class="small muted">Cada vez que pagás algo del local, cargalo acá: qué es, cuánto y qué mes estás pagando. Los sueldos no van acá: Lia se carga con su recibo y el de Analía se calcula solo.</p>
     <div class="fields">
-      <div class="field"><label for="g-concepto">Concepto</label><input id="g-concepto" type="text" placeholder="Por ejemplo: alquiler, arreglo del aire"></div>
+      <div class="field"><label for="g-concepto">Qué es</label><input id="g-concepto" type="text" list="g-conceptos" placeholder="Por ejemplo: alquiler, luz, contador"><datalist id="g-conceptos">${conceptos.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
       <div class="field"><label for="g-monto">Monto</label><input id="g-monto" type="text" inputmode="decimal" autocomplete="off" data-monto></div>
-      <div class="field"><label for="g-cada">Cada cuánto</label><select id="g-cada" onchange="const f = document.getElementById('g-fecha'); if (this.value !== 'una' && f.value === '${d2s(HOY)}') f.value = '${d2s(T.ini)}'; if (this.value === 'una' && f.value === '${d2s(T.ini)}') f.value = '${d2s(HOY)}';"><option value="una">Una sola vez</option><option value="semana">Todas las semanas</option><option value="mes">Todos los meses</option><option value="año">Una vez por año</option></select></div>
-      <div class="field"><label for="g-fecha">Fecha (si se repite, desde cuándo)</label><input id="g-fecha" type="date" value="${d2s(HOY)}"></div>
-      <div class="field" style="align-self:end"><button type="button" class="btn primary" id="g-agregar">Agregar gasto</button></div>
+      <div class="field"><label for="g-mes">Mes que paga</label><select id="g-mes">${opMes.map(d => { const k = mesKey(d.getFullYear(), d.getMonth()); return `<option value="${k}"${k === hoyK ? ' selected' : ''}>${nombreMes(k)}</option>`; }).join('')}</select></div>
+      <div class="field" style="align-self:end"><button type="button" class="btn primary" id="g-agregar">Anotar el pago</button></div>
     </div>
-    <h3 style="margin-top:16px">Los que se repiten</h3>
-    ${S.fijos.length ? `<div class="tablewrap"><table><thead><tr><th>Concepto</th><th class="num">Monto</th><th>Cada cuánto</th><th>Desde</th><th>Hasta</th><th class="num">Por mes</th><th></th></tr></thead><tbody>
-      ${orden.map(i => { const f = S.fijos[i], v = vigente(f); return `<tr${v ? '' : ' class="sub"'}><td><label for="fijo-${i}">${esc(f.concepto)}</label></td><td class="num"><input id="fijo-${i}" data-fijo="${i}" type="text" inputmode="decimal" autocomplete="off" data-monto value="${fmtIn(f.monto)}" style="max-width:130px"></td><td>${CADA[f.cada] || CADA.mes}</td><td><input type="date" data-fijo-desde="${i}" value="${f.desde || ''}" aria-label="Desde cuándo cuenta ${esc(f.concepto)}" style="max-width:160px"></td><td>${f.hasta ? fechaCorta(f.hasta) : 'Sigue'}</td><td class="num">${v ? fmt(mensual(f)) : '<span class="small muted">Ya no corre</span>'}</td><td><button type="button" class="btn small" data-borrar-fijo="${i}" aria-label="Quitar ${esc(f.concepto)}">Quitar</button></td></tr>`; }).join('')}
-      <tr class="total"><td colspan="5">Total por mes, hoy</td><td class="num">${fmt(porMes)}</td><td></td></tr>
+    ${claves.length ? `<div class="tablewrap"><table><thead><tr><th>Qué es</th><th class="num">Monto</th><th></th></tr></thead><tbody>
+      ${claves.map(k => `<tr class="total"><td>${nombreMes(k)}</td><td class="num">${fmt(grupos[k].reduce((s, g) => s + Number(g.monto || 0), 0))}</td><td></td></tr>
+        ${grupos[k].sort((a, b) => (b.fecha || '') < (a.fecha || '') ? -1 : 1).map(g => `<tr><td>${esc(g.concepto)}</td><td class="num">${fmt(g.monto)}</td><td>${g.id ? `<button type="button" class="btn small" data-borrar-gasto="${esc(g.id)}" aria-label="Quitar ${esc(g.concepto)}">Quitar</button>` : ''}</td></tr>`).join('')}`).join('')}
     </tbody></table></div>
-    <div class="row"><button type="button" class="btn" id="guardar-fijos">Guardar cambios</button><span id="fijos-ok" class="small muted"></span><span class="small muted">Para corregir un monto o una fecha mal cargados.</span></div>
-    <h3 style="margin-top:16px">¿Aumentó un gasto?</h3>
-    <p class="small muted">Elegí cuál, el monto nuevo y desde cuándo. Los meses anteriores quedan con el monto viejo.</p>
-    <div class="fields">
-      <div class="field"><label for="cm-fijo">Gasto</label><select id="cm-fijo">${orden.filter(i => vigente(S.fijos[i])).map(i => `<option value="${i}">${esc(S.fijos[i].concepto)} · ${fmt(S.fijos[i].monto)}</option>`).join('')}</select></div>
-      <div class="field"><label for="cm-monto">Monto nuevo</label><input id="cm-monto" type="text" inputmode="decimal" autocomplete="off" data-monto></div>
-      <div class="field"><label for="cm-desde">Desde</label><input id="cm-desde" type="date" value="${iniMesHoy}"></div>
-      <div class="field" style="align-self:end"><button type="button" class="btn" id="cm-guardar">Guardar el aumento</button></div>
-    </div>` : '<p class="empty">Todavía no cargaste gastos que se repitan (alquiler, servicios, contador…).</p>'}
-    <h3 style="margin-top:16px">Los de una sola vez</h3>
-    ${lista.length ? `<div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Concepto</th><th class="num">Monto</th><th></th></tr></thead><tbody>
-      ${lista.map(g => `<tr><td>${fechaCorta(g.fecha)}</td><td>${esc(g.concepto)}</td><td class="num">${fmt(g.monto)}</td><td>${g.id ? `<button type="button" class="btn small" data-borrar-gasto="${esc(g.id)}" aria-label="Quitar ${esc(g.concepto)}">Quitar</button>` : ''}</td></tr>`).join('')}
-    </tbody></table></div>` : '<p class="empty">Todavía no hay gastos de una sola vez.</p>'}
+    <p class="small muted">Lo más nuevo arriba. Si algo quedó mal, quitalo y cargalo de nuevo.</p>` : '<p class="empty">Todavía no hay gastos cargados.</p>'}
   </section>
   <section class="card"><h2>Cómo se cuentan los sueldos</h2>
     <p>Cada sueldo cuenta en el mes trabajado, aunque se pague el mes siguiente. El sueldo de marzo se paga en abril, pero suma en marzo, que ya es Invierno.</p>
@@ -1007,18 +1005,9 @@ document.addEventListener('click', ev => {
     archivosRecibo = []; render(); grabar(db.from('recibos').upsert(rec)).then(() => aviso('Recibo guardado.')).catch(() => {}); return;
   }
   if (t.id === 'g-agregar') {
-    const c = $('#g-concepto').value.trim(), m = num($('#g-monto').value), f = $('#g-fecha').value, cada = $('#g-cada').value;
-    if (!c) { $('#g-concepto').focus(); return; } if (!(m > 0)) { $('#g-monto').focus(); return; } if (!f) { $('#g-fecha').focus(); return; }
-    if (cada === 'una') agregarFila('gastos', S.gastos, {fecha: f, concepto: c, monto: m, tipo: 'variable'});
-    else { const x = {id: 'f' + Date.now(), concepto: c, monto: m, cada, desde: f}; S.fijos.push(x); render(); grabar(db.from('fijos').insert({...x, orden: S.fijos.length})).then(() => aviso('Anotado.')).catch(() => {}); }
-    return;
-  }
-  if (t.id === 'cm-guardar') {
-    const i = Number($('#cm-fijo').value), f = S.fijos[i], m = num($('#cm-monto').value), d = $('#cm-desde').value;
-    if (!f) return; if (!(m > 0)) { $('#cm-monto').focus(); return; } if (!d || (f.desde && d <= f.desde)) { $('#cm-desde').focus(); aviso('La fecha tiene que ser posterior al ' + fechaCorta(f.desde) + '.', true); return; }
-    f.hasta = d2s(addDays(s2d(d), -1)); const x = {id: 'f' + Date.now(), concepto: f.concepto, monto: m, cada: f.cada || 'mes', desde: d};
-    S.fijos.push(x); render();
-    grabar(db.from('fijos').update({hasta: f.hasta}).eq('id', f.id)).then(() => grabar(db.from('fijos').insert({...x, orden: S.fijos.length}))).then(() => aviso('Anotado el aumento.')).catch(() => {});
+    const c = $('#g-concepto').value.trim(), m = num($('#g-monto').value), mes = $('#g-mes').value;
+    if (!c) { $('#g-concepto').focus(); return; } if (!(m > 0)) { $('#g-monto').focus(); return; }
+    agregarFila('gastos', S.gastos, {fecha: d2s(HOY), concepto: c, monto: m, tipo: 'variable', mes: mes + '-01'});
     return;
   }
   if (t.dataset.borrarGasto) { const i = S.gastos.findIndex(g => g.id === t.dataset.borrarGasto); if (i >= 0) { const [g] = S.gastos.splice(i, 1); render(); grabar(db.from('gastos').delete().eq('id', g.id)).catch(() => {}); } return; }
