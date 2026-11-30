@@ -136,7 +136,7 @@ img.foto { cursor: zoom-in; }
 .note { padding: 10px 12px; border-radius: 8px; background: var(--accent-soft); color: var(--ink); font-size: .9rem; }
 .note.warn { background: var(--warn-soft); }
 .note.bad { background: var(--bad-soft); }
-.meter { height: 8px; background: color-mix(in srgb, var(--muted) 18%, transparent); border-radius: 99px; overflow: hidden; min-width: 80px; }
+.meter { height: 8px; background: color-mix(in srgb, var(--muted) 18%, transparent); border-radius: 99px; overflow: hidden; min-width: 56px; }
 .meter i { display: block; height: 100%; background: var(--accent); }
 .meter.low i { background: var(--warn); }
 details summary { cursor: pointer; }
@@ -686,7 +686,7 @@ function vTemporada() {
   repartir((rubros.find(x => x.r === 'Calzado') || {}).sug || 0, curva.map(x => x.v + K * (Cc ? x.c / Cc : 0))).forEach((n, i) => { curva[i].sug = n; curva[i].agot = curva[i].c > 0 && curva[i].q === 0; });
   const costoProm = r => { const xs = Object.values(S.arts).filter(a => esTemp(a) && a.rubro === r && a.costo > 0); const u = xs.reduce((s, a) => s + (a.compradas || 0), 0); return u ? xs.reduce((s, a) => s + a.costo * (a.compradas || 0), 0) / u : xs.length ? xs.reduce((s, a) => s + a.costo, 0) / xs.length : 0; };
   const sugTot = rubros.reduce((s, x) => s + x.sug, 0), sugCosto = rubros.reduce((s, x) => s + x.sug * costoProm(x.r), 0), cTot = rubros.reduce((s, x) => s + x.c, 0);
-  const celdaSug = x => `<td class="num">${haySug ? `<b>${x.sug}</b>${x.agot ? '<div class="small muted">Se agotó</div>' : ''}` : '—'}</td>`;
+  const celdaSug = x => `<td class="num">${haySug ? `<b>${x.sug}</b>` : '—'}</td>`, agotado = x => haySug && x.agot ? '<div class="small muted">Se agotó</div>' : '';
   return `<section class="card"><div class="spread"><h2>${esc(T.nombre)}</h2><span class="pill gray">Día ${diasEntre(T.ini, HOY) + 1} de ${e.dias}</span></div>
     ${completo ? `<p class="muted">Cuenta sólo la mercadería de esta temporada. Lo que vendés de stock viejo va abajo, en el resultado general. Todo sin IVA.</p>
     <div class="tablewrap"><table><tbody>
@@ -707,15 +707,15 @@ function vTemporada() {
   <div class="grid2">
     <section class="card"><h3>Curva de talles del calzado</h3><p class="small muted">Para la próxima precompra: qué talles se venden de verdad y en cuáles sobra.</p>
       <div class="tablewrap"><table><thead><tr><th>Talle</th><th class="num">Compraste</th><th class="num">Vendiste</th><th>Vendido</th><th class="num">Sugerida</th></tr></thead><tbody>
-      ${curva.map(x => `<tr><td><b>${x.t}</b></td><td class="num">${x.c}</td><td class="num">${x.v}</td><td><div class="row" style="flex-wrap:nowrap">${meter(x.c ? x.v / x.c : 0)}<span class="small num">${x.c ? Math.round(x.v / x.c * 100) : 0}%</span></div></td>${celdaSug(x)}</tr>`).join('')}
+      ${curva.map(x => `<tr><td><b>${x.t}</b>${agotado(x)}</td><td class="num">${x.c}</td><td class="num">${x.v}</td><td><div class="row" style="flex-wrap:nowrap">${meter(x.c ? x.v / x.c : 0)}<span class="small num">${x.c ? Math.round(x.v / x.c * 100) : 0}%</span></div></td>${celdaSug(x)}</tr>`).join('')}
       </tbody></table></div></section>
     <section class="card"><h3>Por rubro</h3><p class="small muted">Qué se agota y qué va a terminar en liquidación.</p>
       <div class="tablewrap"><table><thead><tr><th>Rubro</th><th class="num">Compraste</th><th class="num">Vendiste</th><th>Vendido</th><th class="num">Sugerida</th></tr></thead><tbody>
-      ${rubros.map(x => `<tr><td><b>${x.r}</b></td><td class="num">${x.c}</td><td class="num">${x.v}</td><td><div class="row" style="flex-wrap:nowrap">${meter(x.c ? x.v / x.c : 0)}<span class="small num">${x.c ? Math.round(x.v / x.c * 100) : 0}%</span></div></td>${celdaSug(x)}</tr>`).join('')}
+      ${rubros.map(x => `<tr><td><b>${x.r}</b>${agotado(x)}</td><td class="num">${x.c}</td><td class="num">${x.v}</td><td><div class="row" style="flex-wrap:nowrap">${meter(x.c ? x.v / x.c : 0)}<span class="small num">${x.c ? Math.round(x.v / x.c * 100) : 0}%</span></div></td>${celdaSug(x)}</tr>`).join('')}
       </tbody></table></div></section>
   </div>
   <section class="card"><h3>Compra sugerida para la próxima precompra</h3>
-    ${haySug ? `<p>Para la misma temporada del año que viene conviene pedir <b>${sugTot} unidades</b> (esta vez compraste ${cTot})${sugCosto ? `, unos <b>${fmt(sugCosto)}</b> al costo de hoy, sin IVA` : ''}. El detalle está en la columna «Sugerida» de cada tabla.</p>
+    ${haySug ? `<p>Para la misma temporada del año que viene conviene pedir <b>${sugTot} unidades</b> (esta vez compraste ${cTot})${sugCosto ? `, unos <b>${fmt(Math.round(sugCosto / 1000) * 1000)}</b> al costo de hoy, sin IVA` : ''}. El detalle está en la columna «Sugerida» de cada tabla.</p>
     <p class="small muted">Cómo se calcula: si se sigue vendiendo al ritmo de estos ${diasT} días, al ${fechaCorta(d2s(T.fin))} se van a vender esas unidades de cada rubro. En el calzado, los talles se reparten según lo que se vendió de cada uno, suavizado con la curva que compraste para que un talle con pocas ventas no quede en cero. «Se agotó» quiere decir que se vendió todo y que se podría haber vendido más. Diciembre y la liquidación suelen vender más rápido que el promedio, así que tomalo como un piso. Se actualiza solo: hoy van ${diasT} de ${diasTot} días.</p>` : `<p class="muted">Aparece a partir del día 30 de la temporada, cuando ya hay ventas suficientes para calcularla.</p>`}
   </section>
   ${completo ? `<section class="card"><h3>Resultado general, con el stock viejo</h3>
