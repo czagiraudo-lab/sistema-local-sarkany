@@ -911,7 +911,7 @@ async function anotarCuenta(tipo, cliente, m) {
 }
 async function agregarFila(tabla, lista, fila) {
   lista.push(fila); render();
-  try { const r = await grabar(db.from(tabla).insert(fila).select('id').single()); fila.id = r.id; aviso('Anotado.'); } catch (e) {}
+  try { const r = await grabar(db.from(tabla).insert(fila).select('id').single()); fila.id = r.id; if (!document.activeElement || !document.activeElement.matches('input, select, textarea')) render(); aviso('Anotado.'); } catch (e) {}
 }
 
 // ---------- Render y eventos ----------
