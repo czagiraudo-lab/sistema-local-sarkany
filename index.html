@@ -750,7 +750,7 @@ function vCompras() {
   <section class="card"><div class="spread"><h3>Facturas con el detalle de cada prenda</h3><span class="pill">${S.facturas.length} de ${cuantas('FA') + cuantas('NC') || S.facturas.length}</span></div>
     ${[...S.facturas].sort((a, b) => b.fecha < a.fecha ? -1 : 1).map(f => `<details><summary><div class="spread" style="display:inline-flex;width:calc(100% - 20px)"><span><b>${f.tipo === 'FA' ? 'Factura A' : 'Nota de crédito A'}</b> ${f.nro} · ${fechaLarga(s2d(f.fecha))}</span><span class="num">${fmt(signo(f) * neto(f) * 1.21)}</span></div></summary>
       <div class="tablewrap" style="margin-top:8px"><table><thead><tr><th>Código</th><th>Artículo</th><th class="num">Cant.</th><th class="num">Precio lista</th><th class="num">Costo real sin IVA</th></tr></thead><tbody>
-      ${f.items.map(i => { const a = S.arts[i.cod]; return `<tr><td class="cod">${i.cod}</td><td>${a ? esc(a.nombre + ' ' + a.color + ' · ' + a.talle) : ''}</td><td class="num">${i.cant}</td><td class="num">${fmt(i.pu)}</td><td class="num">${fmt(i.pu * (1 - f.desc))}</td></tr>`; }).join('')}
+      ${f.items.map(i => { const a = S.arts[i.cod]; return `<tr><td class="cod">${i.cod}</td><td>${a ? esc(a.nombre + ' ' + a.color + ' · ' + a.talle) : i.desc ? '<span class="muted">' + esc(i.desc) + '</span>' : ''}</td><td class="num">${i.cant}</td><td class="num">${fmt(i.pu)}</td><td class="num">${fmt(i.pu * (1 - f.desc))}</td></tr>`; }).join('')}
       </tbody></table></div><p class="small muted">Descuento del ${Math.round(f.desc * 100)} % e IVA del 21 % aparte.</p></details>`).join('')}
   </section>`;
 }
