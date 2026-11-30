@@ -364,7 +364,7 @@ async function recargar() {
   if (d2s(new Date()) !== d2s(HOY)) { location.reload(); return; }
   try { await cargar(); render(); } catch (e) { aviso('No se pudieron traer los datos: ' + textoError(e), true); }
 }
-const editando = () => { const a = document.activeElement; return carrito.length > 0 || ultimo || (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)); };
+const editando = () => { const a = document.activeElement; return carrito.length > 0 || ultimo || stockEdit || (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)); };
 function bajarCopia() {
   const b = new Blob([JSON.stringify({sistema: 'sistema-del-local', fecha: new Date().toISOString(), datos: S, banco: BANCO})], {type: 'application/json'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'Copia del sistema del local ' + d2s(new Date()) + '.json';
@@ -609,9 +609,27 @@ function vStock() {
     <div class="fields">
       <div class="field"><label for="st-q">Buscar</label><input id="st-q" type="search" value="${esc(stockFiltro.q)}" placeholder="Modelo o color"></div>
       <div class="field"><label for="st-rubro">Rubro</label><select id="st-rubro"><option value="">Todos</option>${rubros.map(r => `<option ${stockFiltro.rubro === r ? 'selected' : ''}>${r}</option>`).join('')}</select></div>
-      <div class="field"><label for="st-temp">Temporada</label><select id="st-temp">${op('', 'Todas')}${op('t', T.nombre)}${op('v', 'Todo el stock viejo')}${temps.filter(t => t !== T.cod).map(t => op('T:' + t, nombreTemp(t))).join('')}${an ? op('r', 'Para revisar en el Excel') : ''}</select></div>
+      <div class="field"><label for="st-temp">Temporada</label><select id="st-temp">${op('', 'Todas')}${op('t', T.nombre)}${op('v', 'Todo el stock viejo')}${temps.filter(t => t !== T.cod).map(t => op('T:' + t, nombreTemp(t))).join('')}${an ? op('r', 'Para revisar') : ''}</select></div>
     </div>
     <div id="stock-tabla"></div></section>`;
+}
+let stockEdit = null;
+const claveArt = a => a.nombre + '|' + a.color + '|' + a.temp + '|' + a.grupo;
+const ORD_T = ['XS', 'S', 'M', 'L', 'XL', 'TU'], ordT = t => isNaN(t) ? 100 + ORD_T.indexOf(t) : Number(t);
+function formEdit(xs) {
+  const a = xs[0], temps = [...new Set(Object.values(S.arts).map(x => x.temp).concat([T.cod]))].filter(Boolean).sort(ordenTemp);
+  const ts = [...xs].sort((p, q) => ordT(p.talle) - ordT(q.talle));
+  return `<tr class="edit"><td colspan="7"><div class="revisar" style="max-width:none">
+    <div class="fields">
+      <div class="field"><label for="ed-precio">Precio de lista</label><input id="ed-precio" type="text" inputmode="decimal" autocomplete="off" data-monto value="${a.precio ? fmtIn(a.precio) : ''}"></div>
+      <div class="field"><label for="ed-ef">Precio en efectivo</label><input id="ed-ef" type="text" inputmode="decimal" autocomplete="off" data-monto value="${a.ef ? fmtIn(a.ef) : ''}" placeholder="Si no tiene, vacío"></div>
+      <div class="field"><label for="ed-temp">Temporada</label><select id="ed-temp"><option value="">Sin temporada</option>${temps.map(t => `<option value="${esc(t)}"${t === a.temp ? ' selected' : ''}>${esc(nombreTemp(t))}</option>`).join('')}</select></div>
+    </div>
+    <div class="small" style="margin:10px 0 4px"><b>Unidades en el local, por talle</b></div>
+    <div class="row" style="gap:8px">${ts.map(x => `<label class="small" style="display:flex;flex-direction:column;gap:2px">${esc(x.talle)}<input type="number" min="0" step="1" inputmode="numeric" data-ed-cod="${esc(x.cod)}" value="${x.stock}" style="width:64px"></label>`).join('')}</div>
+    <p class="small muted">Cambiar el precio no cambia las ventas ya hechas.${a.obs && a.obs.length ? ' Al guardar se borra el aviso de «Revisar».' : ''}</p>
+    <div class="row"><button type="button" class="btn primary" id="ed-guardar">Guardar</button><button type="button" class="btn" id="ed-cancelar">Cancelar</button></div>
+  </div></td></tr>`;
 }
 function renderStock() {
   const box = $('#stock-tabla'); if (!box) return;
@@ -628,14 +646,14 @@ function renderStock() {
     .sort((x, y) => ordenTemp(x[0].temp, y[0].temp) || x[0].nombre.localeCompare(y[0].nombre) || x[0].color.localeCompare(y[0].color));
   const un = lista.reduce((s, xs) => s + xs.reduce((t, a) => t + a.stock, 0), 0), val = lista.reduce((s, xs) => s + xs.reduce((t, a) => t + a.stock * a.costo, 0), 0);
   const nRev = Object.values(g).filter(xs => xs[0].obs && xs[0].obs.length).length;
-  box.innerHTML = `<div class="row small"><span><b class="num">${un}</b> unidades en <b class="num">${lista.length}</b> artículos</span>${an ? `<span class="muted">·</span><span>Valen <b class="num">${fmt(val)}</b> al costo</span>${nRev && ft !== 'r' ? `<span class="muted">·</span><span><b>${nRev}</b> para revisar en el Excel</span>` : ''}` : ''}</div>
+  box.innerHTML = `<div class="row small"><span><b class="num">${un}</b> unidades en <b class="num">${lista.length}</b> artículos</span>${an ? `<span class="muted">·</span><span>Valen <b class="num">${fmt(val)}</b> al costo</span>${nRev && ft !== 'r' ? `<span class="muted">·</span><span><b>${nRev}</b> para revisar: tocá «Editar» para corregirlos</span>` : ''}` : ''}</div>
   <div class="tablewrap"><table class="stock"><thead><tr><th><span class="sr">Foto</span></th><th>Artículo</th><th>Talles</th><th class="num">Stock</th><th class="num">Precio</th>${an ? '<th class="num">Costo c/u</th><th class="num">En el local</th>' : ''}</tr></thead><tbody>
   ${lista.map(xs => { const a = xs[0], vieja = !esTemp(a), st = xs.reduce((t, x) => t + x.stock, 0);
     const talles = xs.filter(x => x.stock > 0).map(x => `<span class="tl">${esc(x.talle)}<b>${x.stock}</b></span>`).join('') || '<span class="muted">sin stock</span>';
     const meses = a.sk || iniTemp(a.temp) ? Math.max(0, Math.round(mesesEntre(s2d(a.ingreso), HOY))) + ' meses' : '—';
-    return `<tr><td class="fcell">${fotoDe(a)}</td><td><b>${esc(a.nombre)}</b> · ${esc(a.color)}<div class="row small" style="gap:6px;margin-top:3px">${vieja ? `<span class="pill warn">${esc(nombreTemp(a.temp))}</span>` : `<span class="pill gray">${esc(T.nombre)}</span>`}<span class="muted">${esc(a.rubro)}</span></div>${an && a.obs && a.obs.length ? `<div class="revisar small"><b>Revisar:</b> ${a.obs.map(esc).join('. ')}.<div class="cod">${esc(a.hoja)}</div></div>` : ''}</td>
+    return `<tr><td class="fcell">${fotoDe(a)}</td><td><b>${esc(a.nombre)}</b> · ${esc(a.color)}<div class="row small" style="gap:6px;margin-top:3px">${vieja ? `<span class="pill warn">${esc(nombreTemp(a.temp))}</span>` : `<span class="pill gray">${esc(T.nombre)}</span>`}<span class="muted">${esc(a.rubro)}</span>${an ? `<button type="button" class="btn small" data-editar-art="${esc(claveArt(a))}" aria-label="Editar ${esc(a.nombre + ' ' + a.color)}">${stockEdit === claveArt(a) ? 'Cerrar' : 'Editar'}</button>` : ''}</div>${an && a.obs && a.obs.length ? `<div class="revisar small"><b>Revisar:</b> ${a.obs.map(esc).join('. ')}.<div class="cod">Venía del Excel: ${esc(a.hoja)}</div></div>` : ''}</td>
     <td><div class="tls">${talles}</div></td><td class="num">${st === 0 ? '<span class="muted">0</span>' : st}</td>
-    <td class="num">${a.precio ? fmt(a.precio) : '<span class="muted">Sin precio</span>'}${a.ef ? `<div class="small muted">Efectivo ${fmt(a.ef)}</div>` : ''}${vieja && a.precio ? `<div class="small muted">Mínimo ${fmt(costoAct(a))}</div>` : ''}</td>${an ? `<td class="num">${a.costo ? fmt(a.costo) : '—'}<div class="small muted">${a.costoEst ? 'estimado' : 'de la factura'}</div></td><td class="num">${meses}</td>` : ''}</tr>`; }).join('')}
+    <td class="num">${a.precio ? fmt(a.precio) : '<span class="muted">Sin precio</span>'}${a.ef ? `<div class="small muted">Efectivo ${fmt(a.ef)}</div>` : ''}${vieja && a.precio ? `<div class="small muted">Mínimo ${fmt(costoAct(a))}</div>` : ''}</td>${an ? `<td class="num">${a.costo ? fmt(a.costo) : '—'}<div class="small muted">${a.costoEst ? 'estimado' : 'de la factura'}</div></td><td class="num">${meses}</td>` : ''}</tr>${an && stockEdit === claveArt(a) ? formEdit(xs) : ''}`; }).join('')}
   </tbody></table></div>`;
 }
 
@@ -1021,6 +1039,18 @@ document.addEventListener('click', ev => {
     const c = $('#g-concepto').value.trim(), m = num($('#g-monto').value), mes = $('#g-mes').value;
     if (!c) { $('#g-concepto').focus(); return; } if (!(m > 0)) { $('#g-monto').focus(); return; }
     agregarFila('gastos', S.gastos, {fecha: d2s(HOY), concepto: c, monto: m, tipo: 'variable', mes: mes + '-01'});
+    return;
+  }
+  if (t.dataset.editarArt !== undefined) { stockEdit = stockEdit === t.dataset.editarArt ? null : t.dataset.editarArt; renderStock(); const f = $('#ed-precio'); if (f) f.focus(); return; }
+  if (t.id === 'ed-cancelar') { stockEdit = null; renderStock(); return; }
+  if (t.id === 'ed-guardar') {
+    const xs = Object.values(S.arts).filter(a => claveArt(a) === stockEdit); if (!xs.length) return;
+    const p = num($('#ed-precio').value), ef = num($('#ed-ef').value) || 0, tp = $('#ed-temp').value;
+    if (!(p > 0)) { $('#ed-precio').focus(); aviso('Falta el precio de lista.', true); return; }
+    const cambios = [...document.querySelectorAll('[data-ed-cod]')].map(i => { const a = S.arts[i.dataset.edCod], q = parseInt(i.value, 10); return {a, q: q >= 0 ? q : a.stock}; }).filter(x => x.a);
+    cambios.forEach(({a, q}) => Object.assign(a, {precio: p, ef, temp: tp, stock: q, obs: []}));
+    stockEdit = null; renderStock();
+    Promise.all(cambios.map(({a, q}) => grabar(db.from('articulos').update({precio: p, ef, temp: tp || null, stock: q, obs: []}).eq('cod', a.cod)))).then(() => aviso('Guardado.')).catch(() => {});
     return;
   }
   if (t.dataset.borrarGasto) { const i = S.gastos.findIndex(g => g.id === t.dataset.borrarGasto); if (i >= 0) { const [g] = S.gastos.splice(i, 1); render(); grabar(db.from('gastos').delete().eq('id', g.id)).catch(() => {}); } return; }
