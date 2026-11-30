@@ -325,7 +325,7 @@ async function cargar() {
     solo('facturas', 'fecha'), solo('echeqs', 'fecha'), solo('banco_movs', 'id'), solo('banco_info'), solo('config'), solo('sarkany_cta', 'orden')]);
   const x = {v: 1, arts: {}, ventas: [], cierres: {}, retiros: [], usos: [], gastos: [], fijos: [], recibos: [], facturas: [], echeqs: [], ctas: {clientes: {}, empleada: [], analia: []}, banco: {}};
   arts.forEach(a => { x.arts[a.cod] = {cod: a.cod, grupo: a.grupo, rubro: a.rubro, nombre: a.nombre, color: a.color || '', talle: a.talle || '', temp: a.temp || '', precio: nn(a.precio), ef: nn(a.ef), stock: a.stock, lista: nn(a.lista), costo: nn(a.costo), costoEst: a.costo_est, base: a.base, compradas: a.compradas, ingreso: a.ingreso, foto: a.foto, obs: a.obs || [], hoja: a.hoja, sk: a.sk}; });
-  x.ventas = ventas.map(v => ({id: v.id, fecha: v.fecha, hora: v.hora, items: (v.items || []).map(i => ({cod: i.cod, cant: Number(i.cant || 1), precio: Number(i.precio)})), medio: v.medio, cuotas: v.cuotas, comp: v.comp, nro: v.nro, vendio: v.vendio, cliente: v.cliente})).filter(v => v.items.every(i => x.arts[i.cod]));
+  x.ventas = ventas.map(v => ({id: v.id, fecha: v.fecha, hora: v.hora, items: (v.items || []).map(i => ({cod: i.cod, cant: Number(i.cant || 1), precio: Number(i.precio), lista: i.lista == null ? null : Number(i.lista), ef: i.ef == null ? null : Number(i.ef)})), medio: v.medio, cuotas: v.cuotas, comp: v.comp, nro: v.nro, vendio: v.vendio, cliente: v.cliente, motivo: v.motivo || ''})).filter(v => v.items.every(i => x.arts[i.cod]));
   cierres.forEach(c => { x.cierres[c.fecha] = {posnet: nn(c.posnet), mp: nn(c.mp), efectivo: nn(c.efectivo), estado: c.estado}; });
   cuentas.forEach(c => { const m = {id: c.id, fecha: c.fecha, detalle: c.detalle || '', cargo: nn(c.cargo), pago: nn(c.pago)}; if (c.tipo === 'cliente') (x.ctas.clientes[c.cliente] = x.ctas.clientes[c.cliente] || []).push(m); else x.ctas[c.tipo].push(m); });
   x.retiros = retiros.map(r => ({id: r.id, fecha: r.fecha, monto: nn(r.monto)}));
@@ -351,6 +351,7 @@ function aviso(txt, malo) {
 }
 function textoError(e) {
   const m = String((e && (e.message || e.details)) || e || '');
+  if (m.includes('FALTA_MOTIVO')) return 'Cobraste menos que el precio: escribí el motivo del descuento.';
   if (m.includes('SIN_STOCK')) return 'Ese artículo ya no tiene stock: alguien lo vendió recién.';
   if (/fetch|network|Failed/i.test(m)) return 'No hay conexión a internet.';
   if (/row-level security|permission/i.test(m)) return 'Tu usuario no tiene permiso para eso.';
@@ -380,7 +381,7 @@ async function subirCopia(file) {
   for (const [id, v] of marcas) { S.banco[id] = v; await grabar(db.from('banco_movs').update({clasif: v}).eq('id', id)); }
   render(); aviso(marcas.length ? 'Listo: se pasaron ' + marcas.length + ' transferencias marcadas.' : 'La copia no tenía transferencias marcadas.');
 }
-let carrito = [], pago = {medio: 'tarjeta', cuotas: 6, comp: 'B', cuit: '', cliente: '', dia: 'hoy'}, ultimo = null;
+let carrito = [], pago = {medio: 'tarjeta', cuotas: 6, comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: ''}, ultimo = null;
 let ctaTab = 'clientes', ctaCliente = null, cajaFecha = d2s(HOY);
 
 const VISTAS = [
@@ -496,11 +497,11 @@ function renderCarrito() {
     const a = S.arts[c.cod], vieja = !esTemp(a), piso = costoAct(a);
     const aviso = vieja && Number(c.precio) < piso ? `<div class="small" style="color:var(--bad)">Está por debajo del mínimo de ${fmt(piso)}</div>` : vieja ? `<div class="small muted">Mínimo ${fmt(piso)}</div>` : a.precio ? `<div class="small muted">Precio ${fmt(a.precio)}${a.ef ? ' · Efectivo ' + fmt(a.ef) : ''}${webDe(a) ? ' · Web ' + fmt(webDe(a).precio) : ''}</div>` : '<div class="small muted">Sin precio en la lista</div>';
     return `<div class="line"><div><b>${esc(a.nombre)}</b> · ${esc(a.color)} · talle ${esc(a.talle)}<div class="cod">${a.cod}</div></div>
-      <div class="field"><label for="precio-${i}" class="small">Precio</label><input id="precio-${i}" type="text" inputmode="decimal" autocomplete="off" data-monto data-precio="${i}" value="${c.precio === '' || c.precio == null ? '' : fmtIn(c.precio)}">${aviso}</div>
+      <div class="field"><label for="precio-${i}" class="small">Precio</label><input id="precio-${i}" type="text" inputmode="decimal" autocomplete="off" data-monto data-precio="${i}" value="${c.precio === '' || c.precio == null ? '' : fmtIn(c.precio)}">${aviso}${enDescuento(c) ? `<div class="small" style="color:var(--warn)">${fmt(refPrecio(a, pago.medio) - c.precio)} menos que ${pago.medio === 'efectivo' && a.ef > 0 ? 'el precio de efectivo' : 'la lista'}</div>` : ''}</div>
       <button type="button" class="btn small" data-quitar="${i}" aria-label="Quitar">Quitar</button></div>`;
   }).join('');
   const seg = (campo, ops) => `<div class="seg">${ops.map(([v, t]) => `<button type="button" data-pago="${campo}" data-val="${v}" aria-pressed="${String(pago[campo]) === String(v)}">${t}</button>`).join('')}</div>`;
-  const listo = carrito.every(c => Number(c.precio) > 0) && (pago.comp !== 'A' || pago.cuit.trim().length >= 11) && (pago.medio !== 'cuenta' || pago.cliente.trim());
+  const listo = ventaLista(), hayDesc = carrito.some(enDescuento);
   box.innerHTML = `<h3>Venta</h3>${lineas}
     <div class="field"><span class="label">Cómo paga</span>${seg('medio', [['tarjeta', 'Tarjeta'], ['mp', 'Mercado Pago'], ['efectivo', 'Efectivo'], ['cuenta', 'A cuenta']])}</div>
     ${pago.medio === 'tarjeta' ? `<div class="field"><span class="label">Cuotas</span>${seg('cuotas', [[1, '1 pago'], [3, '3'], [6, '6'], [12, '12'], [18, '18']])}</div>` : ''}
@@ -509,17 +510,37 @@ function renderCarrito() {
     <div class="field"><span class="label">Comprobante</span>${seg('comp', [['B', 'Factura B'], ['A', 'Factura A'], ['I', 'Movimiento interno']])}</div>
     ${pago.comp === 'A' ? `<div class="field"><label for="cuit">CUIT del cliente</label><input id="cuit" type="text" inputmode="numeric" value="${esc(pago.cuit)}" placeholder="11 números"></div>` : ''}
     ${pago.comp === 'I' ? '<p class="small muted">El movimiento interno descuenta el stock y suma en los números del local, pero no pasa por ARCA.</p>' : '<p class="small muted">Por ahora la factura se sigue haciendo como siempre. Cuando conectemos ARCA, va a salir desde acá.</p>'}
+    ${hayDesc ? `<div class="field"><label for="motivo">Motivo del descuento${ROL === 'analia' ? ' (opcional)' : ''}</label><input id="motivo" type="text" autocomplete="off" value="${esc(pago.motivo)}" placeholder="Por ejemplo: cliente frecuente, tiene una falla"><span class="small muted">${ROL === 'analia' ? 'Queda anotado en Caja.' : 'Analía lo ve en Caja.'}</span></div>` : ''}
     <div class="spread"><div><div class="label">Total</div><div class="big num">${fmt(total)}</div></div>
-    <button type="button" class="btn primary" id="confirmar" ${listo ? '' : 'disabled'}>Confirmar venta</button></div>`;
+    <div class="row"><button type="button" class="btn" id="cancelar-venta">Cancelar</button><button type="button" class="btn primary" id="confirmar" ${listo ? '' : 'disabled'}>Confirmar venta</button></div></div>`;
+}
+// Descuento: se cobra menos que la lista (o que el precio de efectivo, si paga en efectivo).
+const refPrecio = (a, medio) => medio === 'efectivo' && a.ef > 0 ? a.ef : a.precio;
+const enDescuento = c => { const a = S.arts[c.cod], r = a ? refPrecio(a, pago.medio) : 0; return r > 0 && Number(c.precio) > 0 && Number(c.precio) < r - 0.5; };
+function ventaLista() { return carrito.every(c => Number(c.precio) > 0) && (pago.comp !== 'A' || pago.cuit.trim().length >= 11) && (pago.medio !== 'cuenta' || pago.cliente.trim()) && (ROL === 'analia' || !carrito.some(enDescuento) || pago.motivo.trim().length >= 3); }
+function descuentosDe(v) {
+  if (v.medio === 'analia' || v.medio === 'empleada') return [];
+  return v.items.filter(i => i.lista != null).map(i => { const r = v.medio === 'efectivo' && i.ef > 0 ? i.ef : i.lista; return {i, r, d: r - i.precio}; }).filter(x => x.r > 0 && x.d >= 1);
+}
+function vDescuentos() {
+  const desde = d2s(addDays(HOY, -30));
+  const filas = S.ventas.filter(v => v.fecha >= desde).flatMap(v => descuentosDe(v).map(x => ({v, i: x.i, r: x.r, d: x.d})))
+    .sort((a, b) => (a.v.fecha + (a.v.hora || '')) < (b.v.fecha + (b.v.hora || '')) ? 1 : -1);
+  return `<section class="card"><div class="spread"><h3>Ventas con descuento</h3><span class="pill gray">Sólo lo ves vos</span></div>
+    <p class="small muted">Cada vez que alguien cobra menos que el precio de lista (o que el de efectivo, si paga en efectivo). Últimos 30 días, lo más nuevo arriba.</p>
+    ${filas.length ? `<div class="tablewrap"><table><thead><tr><th>Día</th><th>Venta</th><th>Quién</th><th>Artículo</th><th class="num">Precio</th><th class="num">Cobrado</th><th class="num">Descuento</th><th>Motivo</th></tr></thead><tbody>
+    ${filas.map(x => { const a = S.arts[x.i.cod] || {}; return `<tr><td>${fechaCorta(x.v.fecha)}</td><td>${esc(x.v.nro || '')}</td><td>${esc(x.v.vendio || '')}</td><td>${esc(a.nombre || x.i.cod)} · ${esc(a.color || '')} · ${esc(a.talle || '')}</td><td class="num">${fmt(x.r)}</td><td class="num">${fmt(x.i.precio)}</td><td class="num">${fmt(x.d)} <span class="small muted">(${Math.round(x.d / x.r * 100)} %)</span></td><td>${esc(x.v.motivo || '—')}</td></tr>`; }).join('')}
+    </tbody></table></div>` : '<p class="empty">No hubo ventas con descuento en los últimos 30 días.</p>'}</section>`;
 }
 let vendiendo = false;
 async function confirmarVenta() {
   if (vendiendo) return; vendiendo = true;
-  const items = carrito.map(c => ({cod: c.cod, cant: 1, precio: Math.round(Number(c.precio))}));
+  const items = carrito.map(c => ({cod: c.cod, cant: 1, precio: Math.round(Number(c.precio)), lista: S.arts[c.cod].precio, ef: S.arts[c.cod].ef}));
   const comp = pago.comp, ahora = new Date();
   const v = {id: (crypto.randomUUID ? crypto.randomUUID() : 'v' + Date.now()), fecha: pago.dia === 'ayer' ? d2s(addDays(HOY, -1)) : d2s(HOY), hora: pago.dia === 'ayer' ? '—' : String(ahora.getHours()).padStart(2, '0') + ':' + String(ahora.getMinutes()).padStart(2, '0'), items, medio: pago.medio, cuotas: pago.medio === 'tarjeta' ? Number(pago.cuotas) : 1, comp, vendio: PERFIL.nombre};
   if (pago.medio === 'cuenta') v.cliente = pago.cliente.trim();
   if (comp === 'A') v.cuit = pago.cuit.trim();
+  if (carrito.some(enDescuento) && pago.motivo.trim()) v.motivo = pago.motivo.trim();
   const b = $('#confirmar'); if (b) { b.disabled = true; b.textContent = 'Guardando…'; }
   let fila;
   try { fila = await grabar(db.from('ventas').insert(v).select('nro').single()); } catch (e) { vendiendo = false; return; }
@@ -539,7 +560,7 @@ async function confirmarVenta() {
     extra = `<div class="note">${dd >= 0.95 ? `Esta venta pagó <b>${dd.toFixed(1).replace('.', ',')} días</b> más del local.` : dd > 0 ? `Esta venta pagó <b>${Math.round(dd * 24)} horas</b> más del local.` : 'Esta venta no llegó a cubrir su costo.'}${faltaParaResultado().length ? '' : ` Ahora el local está pagado hasta el <b>${fechaLarga(e.pagadoHasta)}</b>.`}</div>`;
   }
   ultimo = `<h3>Venta registrada</h3><p>${esc(v.nro)}${v.fecha !== d2s(HOY) ? ' · del ' + fechaCorta(v.fecha) : ''}</p><p class="num">${fmt(totalVenta(v))} · ${MEDIOS[v.medio]}${v.medio === 'tarjeta' ? ' en ' + v.cuotas + (v.cuotas === 1 ? ' pago' : ' cuotas') : ''}</p>${fac}${extra}<div><button type="button" class="btn primary" id="otra">Hacer otra venta</button></div>`;
-  carrito = []; pago = {medio: 'tarjeta', cuotas: 6, comp: 'B', cuit: '', cliente: '', dia: 'hoy'};
+  carrito = []; pago = {medio: 'tarjeta', cuotas: 6, comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: ''};
   renderCarrito(); renderResultados();
 }
 
@@ -568,6 +589,7 @@ function vCaja() {
   </section>
   ${ROL === 'analia' ? vGuardado() : ''}
   <section class="card"><h3>Ventas de ese día</h3>${tablaVentas(ventasDia.filter(esVentaReal), false)}</section>
+  ${ROL === 'analia' ? vDescuentos() : ''}
   <section class="card"><h3>Últimos cierres</h3><div class="tablewrap"><table><thead><tr><th>Día</th><th class="num">Tarjeta</th><th class="num">Mercado Pago</th><th class="num">Efectivo contado</th><th class="num">Retirado</th><th>Estado</th></tr></thead><tbody>
     ${hist.map(([d, x]) => `<tr><td>${DIAS[s2d(d).getDay()]} ${fechaCorta(d)}</td><td class="num">${fmt(x.posnet || 0)}</td><td class="num">${fmt(x.mp || 0)}</td><td class="num">${fmt(x.efectivo || 0)}</td><td class="num">${fmt(S.retiros.filter(r => r.fecha === d).reduce((s, r) => s + r.monto, 0))}</td><td><span class="pill ${x.estado === 'ok' ? '' : 'bad'}">${x.estado === 'ok' ? 'Sin diferencias' : 'Con diferencia'}</span></td></tr>`).join('')}
   </tbody></table></div></section>`;
@@ -1033,6 +1055,7 @@ document.addEventListener('click', ev => {
   if (t.dataset.add) { const a = S.arts[t.dataset.add]; ultimo = null; carrito.push({cod: a.cod, precio: a.precio || ''}); renderCarrito(); renderResultados(); return; }
   if (t.dataset.quitar) { carrito.splice(Number(t.dataset.quitar), 1); renderCarrito(); renderResultados(); return; }
   if (t.dataset.pago) { const v = t.dataset.val; pago[t.dataset.pago] = t.dataset.pago === 'cuotas' ? Number(v) : v; if (t.dataset.pago === 'medio' && v === 'efectivo' && pago.comp === 'A') pago.comp = 'B'; renderCarrito(); return; }
+  if (t.id === 'cancelar-venta') { carrito = []; pago = {medio: 'tarjeta', cuotas: 6, comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: ''}; renderCarrito(); renderResultados(); return; }
   if (t.id === 'confirmar') { confirmarVenta(); return; }
   if (t.id === 'otra') { ultimo = null; renderCarrito(); const b = $('#buscar'); if (b) { b.value = ''; b.focus(); } renderResultados(); return; }
   if (t.id === 'cerrar-caja') { cerrarCaja(); return; }
@@ -1087,9 +1110,10 @@ document.addEventListener('click', ev => {
 document.addEventListener('input', ev => {
   const t = ev.target;
   if (t.id === 'buscar') { renderResultados(); return; }
-  if (t.dataset.precio !== undefined) { carrito[Number(t.dataset.precio)].precio = isNaN(num(t.value)) ? '' : num(t.value); const b = $('#confirmar'); if (b) b.disabled = !carrito.every(c => Number(c.precio) > 0); return; }
-  if (t.id === 'cuit') { pago.cuit = t.value; const b = $('#confirmar'); if (b) b.disabled = pago.cuit.trim().length < 11; return; }
-  if (t.id === 'cliente') { pago.cliente = t.value; const b = $('#confirmar'); if (b) b.disabled = !pago.cliente.trim(); return; }
+  if (t.dataset.precio !== undefined) { carrito[Number(t.dataset.precio)].precio = isNaN(num(t.value)) ? '' : num(t.value); const b = $('#confirmar'); if (b) b.disabled = !ventaLista(); return; }
+  if (t.id === 'motivo') { pago.motivo = t.value; const b = $('#confirmar'); if (b) b.disabled = !ventaLista(); return; }
+  if (t.id === 'cuit') { pago.cuit = t.value; const b = $('#confirmar'); if (b) b.disabled = !ventaLista(); return; }
+  if (t.id === 'cliente') { pago.cliente = t.value; const b = $('#confirmar'); if (b) b.disabled = !ventaLista(); return; }
   if (t.id === 'st-q') { stockFiltro.q = t.value; renderStock(); return; }
 });
 document.addEventListener('change', ev => {
