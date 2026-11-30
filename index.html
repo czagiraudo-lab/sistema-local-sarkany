@@ -509,9 +509,9 @@ function renderCarrito() {
   const total = carrito.reduce((s, c) => s + Number(c.precio || 0), 0);
   const lineas = carrito.map((c, i) => {
     const a = S.arts[c.cod], vieja = !esTemp(a), piso = costoAct(a);
-    const aviso = vieja && Number(c.precio) < piso ? `<div class="small" style="color:var(--bad)">Está por debajo del mínimo de ${fmt(piso)}</div>` : vieja ? `<div class="small muted">Mínimo ${fmt(piso)}</div>` : a.precio ? `<div class="small muted">Precio ${fmt(a.precio)}${a.ef ? ' · Efectivo ' + fmt(a.ef) : ''}${webDe(a) ? ' · ' + webNom(webDe(a)) + ' ' + fmt(webDe(a).precio) : ''}</div>` : '<div class="small muted">Sin precio en la lista</div>';
+    const aviso = vieja && Number(c.precio) < piso ? `<div class="small" style="color:var(--bad)">Está por debajo del mínimo de ${fmt(piso)}</div>` : vieja ? `<div class="small muted">Mínimo ${fmt(piso)}</div>` : a.precio ? `<div class="small muted">Precio ${fmt(a.precio)}${a.ef ? ' · Efectivo ' + fmt(a.ef) : ''}</div>` : '<div class="small muted">Sin precio en la lista</div>';
     return `<div class="line"><div><b>${esc(a.nombre)}</b> · ${esc(a.color)} · talle ${esc(a.talle)}<div class="cod">${a.cod}</div></div>
-      <div class="field"><label for="precio-${i}" class="small">Precio</label><input id="precio-${i}" type="text" inputmode="decimal" autocomplete="off" data-monto data-precio="${i}" value="${c.precio === '' || c.precio == null ? '' : fmtIn(c.precio)}">${aviso}${enDescuento(c) ? `<div class="small" style="color:var(--warn)">${fmt(refPrecio(a, pago.medio) - c.precio)} menos que ${pago.medio === 'efectivo' && a.ef > 0 ? 'el precio de efectivo' : 'la lista'}</div>` : ''}</div>
+      <div class="field"><label for="precio-${i}" class="small">Precio</label><input id="precio-${i}" type="text" inputmode="decimal" autocomplete="off" data-monto data-precio="${i}" value="${c.precio === '' || c.precio == null ? '' : fmtIn(c.precio)}">${aviso}${webLinea(c, i)}${enDescuento(c) ? `<div class="small" style="color:var(--warn)">${fmt(refPrecio(a, pago.medio) - c.precio)} menos que ${pago.medio === 'efectivo' && a.ef > 0 ? 'el precio de efectivo' : 'la lista'}</div>` : ''}</div>
       <button type="button" class="btn small" data-quitar="${i}" aria-label="Quitar">Quitar</button></div>`;
   }).join('');
   const seg = (campo, ops) => `<div class="seg">${ops.map(([v, t]) => `<button type="button" data-pago="${campo}" data-val="${v}" aria-pressed="${String(pago[campo]) === String(v)}">${t}</button>`).join('')}</div>`;
@@ -644,7 +644,7 @@ function vStock() {
   const an = ROL === 'analia';
   const op = (v, t) => `<option value="${v}" ${stockFiltro.temp === v ? 'selected' : ''}>${esc(t)}</option>`;
   return `<section class="card"><h2>Stock</h2>
-    <p class="small muted">Cargado de los Excel de Analía del 30 de noviembre (stock, STOCK - VARIOS e INDUMENTARIA), con las fotos. El precio «Web» es el de la tienda online de Sarkany y «Web Sofía» el de Sofía Sarkany; se actualizan solos todos los días${webFecha()}.${an ? ' El costo sale de la factura de Sarkany cuando la hay; si no, está estimado a partir del precio.' : ''}</p>
+    <p class="small muted">Cargado de los Excel de Analía del 30 de noviembre (stock, STOCK - VARIOS e INDUMENTARIA), con las fotos. «Lista web» es el precio normal de la tienda online de Sarkany («Lista web Sofía», el de Sofía Sarkany) y «Promo hoy», lo que cobran hoy con descuento; se actualizan solos todos los días${webFecha()}.${an ? ' El costo sale de la factura de Sarkany cuando la hay; si no, está estimado a partir del precio.' : ''}</p>
     <div class="fields">
       <div class="field"><label for="st-q">Buscar</label><input id="st-q" type="search" value="${esc(stockFiltro.q)}" placeholder="Modelo o color"></div>
       <div class="field"><label for="st-rubro">Rubro</label><select id="st-rubro"><option value="">Todos</option>${rubros.map(r => `<option ${stockFiltro.rubro === r ? 'selected' : ''}>${r}</option>`).join('')}</select></div>
@@ -666,7 +666,7 @@ function formEdit(xs) {
     </div>
     <div class="small" style="margin:10px 0 4px"><b>Unidades en el local, por talle</b></div>
     <div class="row" style="gap:8px">${ts.map(x => `<label class="small" style="display:flex;flex-direction:column;gap:2px">${esc(x.talle)}<input type="number" min="0" step="1" inputmode="numeric" data-ed-cod="${esc(x.cod)}" value="${x.stock}" style="width:64px"></label>`).join('')}</div>
-    <p class="small muted">${webDe(a) ? `${webDe(a).t === 'sofia' ? 'En la web de Sofía' : 'En la web'}: lista ${fmt(webDe(a).lista)}, hoy ${fmt(webDe(a).precio)}. <button type="button" class="btn small" onclick="document.getElementById('ed-precio').value = '${fmtIn(webDe(a).lista)}'">Usar la lista de la web</button> ` : ''}Cambiar el precio no cambia las ventas ya hechas.${a.obs && a.obs.length ? ' Al guardar se borra el aviso de «Revisar».' : ''}</p>
+    <p class="small muted">${webDe(a) ? `${webDe(a).lista > 0 ? 'Lista ' + webEt(webDe(a)) + ' ' + fmt(webDe(a).lista) : 'En la ' + webEt(webDe(a)) + ' ' + fmt(webDe(a).precio)}${enPromo(webDe(a)) ? ' · Promo hoy ' + fmt(webDe(a).precio) + ' (−' + pctPromo(webDe(a)) + ' %)' : ''}. <button type="button" class="btn small" onclick="document.getElementById('ed-precio').value = '${fmtIn(webDe(a).lista)}'">Usar la lista de la web</button> ` : ''}Cambiar el precio no cambia las ventas ya hechas.${a.obs && a.obs.length ? ' Al guardar se borra el aviso de «Revisar».' : ''}</p>
     <div class="row"><button type="button" class="btn primary" id="ed-guardar">Guardar</button><button type="button" class="btn" id="ed-cancelar">Cancelar</button></div>
   </div></td></tr>`;
 }
@@ -684,9 +684,18 @@ function webDe(a) {
   if (w && !(w.precio > 0)) w = null;
   WEBMEMO.set(a.cod, w); return w;
 }
+const webEt = w => w && w.t === 'sofia' ? 'web Sofía' : 'web';
+const enPromo = w => !!(w && w.lista > 0 && w.precio > 0 && w.precio < w.lista - 0.5);
+const pctPromo = w => Math.round((1 - w.precio / w.lista) * 100);
+function webStock(w) { return `<div class="small muted">${w.lista > 0 ? 'Lista ' + webEt(w) + ' ' + fmt(w.lista) : 'En la ' + webEt(w) + ' ' + fmt(w.precio)}</div>${enPromo(w) ? `<div class="small" style="color:var(--warn)">Promo hoy ${fmt(w.precio)} (−${pctPromo(w)} %)</div>` : ''}`; }
+function webLinea(c, i) {
+  const a = S.arts[c.cod], w = webDe(a); if (!w) return '';
+  const pr = Math.round(w.precio);
+  return `<div class="small muted">${w.lista > 0 ? 'Lista ' + webEt(w) + ' ' + fmt(w.lista) : ''}${enPromo(w) ? `${w.lista > 0 ? ' · ' : ''}<span style="color:var(--warn)">Promo ${webEt(w)} hoy ${fmt(pr)} (−${pctPromo(w)} %)</span>${Math.round(Number(c.precio)) !== pr ? ` <button type="button" class="btn small" data-promo="${i}">Cobrar el precio promo web</button>` : ''}` : ''}</div>`;
+}
 const webNom = w => w && w.t === 'sofia' ? 'Web Sofía' : 'Web';
 const difWeb = a => { const w = webDe(a); return !!(w && w.lista > 0 && (!a.precio || Math.abs(w.lista - a.precio) >= 1)); };
-const webTxt = a => { const w = webDe(a); return w ? ` <span class="small muted">· ${webNom(w)}</span> <b class="num">${fmt(w.precio)}</b>${w.precio < w.lista ? ` <span class="small muted">(lista ${fmt(w.lista)})</span>` : ''}` : ''; };
+const webTxt = a => { const w = webDe(a); if (!w) return ''; return ` <span class="small muted">· ${w.lista > 0 ? 'Lista ' + webEt(w) : 'En la ' + webEt(w)}</span> <b class="num">${fmt(w.lista > 0 ? w.lista : w.precio)}</b>${enPromo(w) ? ` <span class="small" style="color:var(--warn)">· Promo hoy ${fmt(w.precio)} (−${pctPromo(w)} %)</span>` : ''}`; };
 function webFecha() { const fs = Object.values((S && S.web) || {}).map(w => w.f).filter(Boolean).sort(); if (!fs.length) return ''; const d = new Date(fs[fs.length - 1]); return ' (última vez: ' + fechaCorta(d2s(d)) + ' a las ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ')'; }
 function renderStock() {
   const box = $('#stock-tabla'); if (!box) return;
@@ -710,7 +719,7 @@ function renderStock() {
     const meses = a.sk || iniTemp(a.temp) ? Math.max(0, Math.round(mesesEntre(s2d(a.ingreso), HOY))) + ' meses' : '—';
     return `<tr><td class="fcell">${fotoDe(a)}</td><td><b>${esc(a.nombre)}</b> · ${esc(a.color)}<div class="row small" style="gap:6px;margin-top:3px">${vieja ? `<span class="pill warn">${esc(nombreTemp(a.temp))}</span>` : `<span class="pill gray">${esc(T.nombre)}</span>`}<span class="muted">${esc(a.rubro)}</span>${an ? `<button type="button" class="btn small" data-editar-art="${esc(claveArt(a))}" aria-label="Editar ${esc(a.nombre + ' ' + a.color)}">${stockEdit === claveArt(a) ? 'Cerrar' : 'Editar'}</button>` : ''}</div>${an && a.obs && a.obs.length ? `<div class="revisar small"><b>Revisar:</b> ${a.obs.map(esc).join('. ')}.<div class="cod">Venía del Excel: ${esc(a.hoja)}</div></div>` : ''}</td>
     <td><div class="tls">${talles}</div></td><td class="num">${st === 0 ? '<span class="muted">0</span>' : st}</td>
-    <td class="num">${a.precio ? fmt(a.precio) : '<span class="muted">Sin precio</span>'}${webDe(a) ? `<div class="small muted">${webNom(webDe(a))} ${fmt(webDe(a).precio)}${webDe(a).precio < webDe(a).lista ? ' (lista ' + fmt(webDe(a).lista) + ')' : ''}</div>${an && difWeb(a) ? `<div class="small" style="color:var(--warn)">La lista de la web es otra</div>` : ''}` : ''}${a.ef ? `<div class="small muted">Efectivo ${fmt(a.ef)}</div>` : ''}${vieja && a.precio ? `<div class="small muted">Mínimo ${fmt(costoAct(a))}</div>` : ''}</td>${an ? `<td class="num">${a.costo ? fmt(a.costo) : '—'}<div class="small muted">${a.costoEst ? 'estimado' : 'de la factura'}</div></td><td class="num">${meses}</td>` : ''}</tr>${an && stockEdit === claveArt(a) ? formEdit(xs) : ''}`; }).join('')}
+    <td class="num">${a.precio ? fmt(a.precio) : '<span class="muted">Sin precio</span>'}${webDe(a) ? `${webStock(webDe(a))}${an && difWeb(a) ? `<div class="small" style="color:var(--warn)">La lista de la web es otra</div>` : ''}` : ''}${a.ef ? `<div class="small muted">Efectivo ${fmt(a.ef)}</div>` : ''}${vieja && a.precio ? `<div class="small muted">Mínimo ${fmt(costoAct(a))}</div>` : ''}</td>${an ? `<td class="num">${a.costo ? fmt(a.costo) : '—'}<div class="small muted">${a.costoEst ? 'estimado' : 'de la factura'}</div></td><td class="num">${meses}</td>` : ''}</tr>${an && stockEdit === claveArt(a) ? formEdit(xs) : ''}`; }).join('')}
   </tbody></table></div>`;
 }
 
@@ -1078,6 +1087,13 @@ document.addEventListener('click', ev => {
     t.disabled = true; t.textContent = 'Anulando…';
     grabar(db.rpc('anular_venta', {p_id: anulando, p_motivo: motivo})).then(nro => { anulando = null; aviso('Se anuló ' + nro + ' y el artículo volvió al stock.'); return recargar(); }).catch(() => { anulando = null; render(); });
     return;
+  }
+  if (t.dataset.promo !== undefined) {
+    const c = carrito[Number(t.dataset.promo)], w = c && webDe(S.arts[c.cod]); if (!w) return;
+    c.precio = Math.round(w.precio);
+    const m = 'Promo ' + webEt(w) + ' −' + pctPromo(w) + ' %';
+    if (!pago.motivo.trim() || /^Promo web/.test(pago.motivo)) pago.motivo = m;
+    renderCarrito(); return;
   }
   if (t.id === 'cancelar-venta') { carrito = []; pago = {medio: 'tarjeta', cuotas: 6, comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: ''}; renderCarrito(); renderResultados(); return; }
   if (t.id === 'confirmar') { confirmarVenta(); return; }
