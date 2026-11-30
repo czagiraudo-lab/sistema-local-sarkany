@@ -203,7 +203,7 @@ function temporada(d) {
 }
 const T = temporada(HOY), T1 = temporada(addDays(T.ini, -1)), T2 = temporada(addDays(T1.ini, -1));
 function iniTemp(c) { const m = /^(SS|FW)(\d\d)$/.exec(c || ''); if (!m) return null; const y = 2000 + Number(m[2]); return m[1] === 'SS' ? new Date(y - 1, 8, 1) : new Date(y, 2, 1); }
-function nombreTemp(c) { const m = /^(SS|FW)(\d\d)$/.exec(c || ''); if (m) { const y = 2000 + Number(m[2]); return m[1] === 'SS' ? 'Verano ' + (y - 1) + '-' + m[2] : 'Invierno ' + y; } return c === 'ANT' ? 'Temporada anterior' : 'Sin temporada'; }
+function nombreTemp(c) { const m = /^(SS|FW)(\d\d)$/.exec(c || ''); if (m) { const y = 2000 + Number(m[2]); return m[1] === 'SS' ? 'Verano ' + (y - 1) + '-' + m[2] : 'Invierno ' + y; } return c === 'ANT' ? 'Temporada anterior' : c === 'ART' ? 'Artesanales' : 'Sin temporada'; }
 const ordenTemp = (a, b) => { const r = t => t === T.cod ? 9e12 : iniTemp(t) ? iniTemp(t).getTime() : t === 'ANT' ? 1 : 0; return r(b) - r(a); };
 const fotoDe = a => a.foto ? `<img class="foto" src="${esc(a.foto)}" alt="" loading="lazy">` : '<span class="foto vacia" aria-hidden="true"></span>';
 const esTemp = a => a.temp === T.cod;
@@ -346,6 +346,7 @@ async function cargar() {
   try { const w = await traerTodo('web_precios'); x.web = Object.fromEntries(w.map(r => [r.ref, {lista: nn(r.lista), precio: nn(r.precio), link: r.link, f: r.actualizado, t: r.tienda}])); } catch (e) { x.web = {}; }
   try { const pw = await traerTodo('web_promos'); x.promosWeb = Object.fromEntries(pw.filter(p => Date.now() - new Date(p.actualizado).getTime() < 3 * 864e5).map(p => [p.tienda, {cuotas: p.cuotas, tr: nn(p.transf_pct), texto: p.texto}])); } catch (e) { x.promosWeb = {}; }
   try { const cm = await traerTodo('caja_movs', 'creado_en'); x.movsCaja = cm.map(m => ({id: m.id, fecha: m.fecha, hora: m.hora || '', tipo: m.tipo, medio: m.medio, detalle: m.detalle || '', cliente: m.cliente || '', monto: nn(m.monto), en: m.creado_en || ''})); } catch (e) { x.movsCaja = []; }
+  try { const rv = await traerTodo('reservas', 'creado_en'); x.reservas = rv.filter(r => r.estado === 'activa').map(r => ({id: r.id, cod: r.cod, cliente: r.cliente, fecha: r.fecha, precio: nn(r.precio), detalle: r.detalle || ''})); } catch (e) { x.reservas = []; }
   WEBMEMO.clear();
   S = x;
 }
@@ -362,6 +363,8 @@ function textoError(e) {
   if (m.includes('FALTA_MOTIVO')) return 'Cobraste menos que el precio: escribí el motivo del descuento.';
   if (m.includes('FALTA_CLIENTE')) return 'Falta el nombre del cliente.';
   if (m.includes('FALTA_DETALLE')) return 'Falta el detalle.';
+  if (m.includes('RESERVADO')) return 'Ese par está reservado para otro cliente.';
+  if (m.includes('YA_CERRADA')) return 'Esa reserva ya estaba cerrada.';
   if (m.includes('SIN_STOCK')) return 'Ese artículo ya no tiene stock: alguien lo vendió recién.';
   if (/fetch|network|Failed/i.test(m)) return 'No hay conexión a internet.';
   if (/row-level security|permission/i.test(m)) return 'Tu usuario no tiene permiso para eso.';
@@ -377,7 +380,7 @@ async function recargar() {
   if (d2s(new Date()) !== d2s(HOY)) { location.reload(); return; }
   try { await cargar(); render(); } catch (e) { aviso('No se pudieron traer los datos: ' + textoError(e), true); }
 }
-const editando = () => { const a = document.activeElement; return carrito.length > 0 || ultimo || stockEdit || anulando || (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)); };
+const editando = () => { const a = document.activeElement; return carrito.length > 0 || ultimo || stockEdit || anulando || cancelandoRes || (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)); };
 function bajarCopia() {
   const b = new Blob([JSON.stringify({sistema: 'sistema-del-local', fecha: new Date().toISOString(), datos: S, banco: BANCO})], {type: 'application/json'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'Copia del sistema del local ' + d2s(new Date()) + '.json';
@@ -391,7 +394,7 @@ async function subirCopia(file) {
   for (const [id, v] of marcas) { S.banco[id] = v; await grabar(db.from('banco_movs').update({clasif: v}).eq('id', id)); }
   render(); aviso(marcas.length ? 'Listo: se pasaron ' + marcas.length + ' transferencias marcadas.' : 'La copia no tenía transferencias marcadas.');
 }
-let carrito = [], pago = {medio: 'tarjeta', tarjeta: 'Visa', cuotas: 6, cupon: '', comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: ''}, ultimo = null;
+let carrito = [], pago = {medio: 'tarjeta', tarjeta: 'Visa', cuotas: 6, cupon: '', comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: '', reservar: false, resCliente: '', sena: '', senaMedio: 'efectivo', pagaAhora: '', pagaMedio: 'efectivo'}, ultimo = null;
 let ctaTab = 'clientes', ctaCliente = null, cajaFecha = d2s(HOY);
 
 const VISTAS = [
@@ -472,8 +475,56 @@ function tablaVentas(lista, conMargen, anular) {
   return `<div class="tablewrap"><table><thead><tr><th>Hora</th><th>Artículos</th><th>Cobro</th><th>Comprobante</th><th class="num">Total</th>${anular ? '<th></th>' : ''}</tr></thead><tbody>${lista.map(v => `<tr><td class="num">${v.hora}</td><td>${v.items.map(i => { const a = S.arts[i.cod]; return esc(a.nombre + ' ' + a.color + ' · ' + a.talle); }).join('<br>')}</td><td>${MEDIOS[v.medio]}${v.medio === 'tarjeta' ? ' · ' + v.cuotas + (v.cuotas === 1 ? ' pago' : ' cuotas') : ''}</td><td class="small">${esc(v.nro)}</td><td class="num">${fmt(totalVenta(v))}</td>${anular ? `<td>${anulando === v.id ? '' : `<button type="button" class="btn small" data-anular="${esc(v.id)}">Anular</button>`}</td>` : ''}</tr>${anular && anulando === v.id ? `<tr><td colspan="6"><div class="row"><input id="anular-motivo" type="text" autocomplete="off" placeholder="Por qué se anula, por ejemplo: me equivoqué de talle" style="flex:1;min-width:220px"><button type="button" class="btn primary" id="anular-ok">Anular ${esc(v.nro)}</button><button type="button" class="btn" id="anular-no">No</button></div><p class="small muted">El artículo vuelve al stock. La venta no se borra: queda en «Ventas anuladas» con quién, cuándo y por qué.${v.medio === 'cuenta' ? ' Al cliente se le acredita lo que se le había cargado.' : ''}</p></td></tr>` : ''}`).join('')}</tbody></table></div>`;
 }
 
+const reservadas = cod => (S.reservas || []).filter(r => r.cod === cod).length;
+function aFavor(cli) { const ms = (S.ctas.clientes || {})[cli] || []; const s = ms.reduce((t, m) => t + (m.pago || 0) - (m.cargo || 0), 0); return s > 0.5 ? s : 0; }
+const horaAhora = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+let cancelandoRes = null;
+function vReservas() {
+  const rs = S.reservas || []; if (!rs.length) return '';
+  return `<section class="card"><div class="spread"><h3>Reservas</h3><span class="small muted">Pares apartados: sólo se le venden a quien los reservó</span></div>
+    <div class="tablewrap"><table><thead><tr><th>Cliente</th><th>Artículo</th><th>Desde</th><th class="num">Precio</th><th class="num">A favor</th><th></th></tr></thead><tbody>
+    ${rs.slice().reverse().map(r => { const a = S.arts[r.cod], af = aFavor(r.cliente); return `<tr><td>${esc(r.cliente)}</td><td>${a ? `${esc(a.nombre)} · ${esc(a.color)} · talle ${esc(a.talle)}` : esc(r.cod)}</td><td>${fechaCorta(r.fecha)}</td><td class="num">${r.precio ? fmt(r.precio) : ''}</td><td class="num">${af ? fmt(af) : ''}</td>
+      <td><div class="row" style="gap:6px;flex-wrap:nowrap"><button type="button" class="btn small primary" data-llevar="${esc(r.id)}">Se lo lleva</button><button type="button" class="btn small" data-cancres="${esc(r.id)}">Cancelar</button></div></td></tr>
+      ${cancelandoRes === r.id ? `<tr><td colspan="6"><div class="row"><input id="cancres-motivo" type="text" autocomplete="off" placeholder="Por qué se cancela, por ejemplo: no vino a buscarlo" style="flex:1;min-width:220px"><button type="button" class="btn primary" id="cancres-ok">Cancelar la reserva</button><button type="button" class="btn" id="cancres-no">No</button></div><p class="small muted">El par vuelve a estar a la venta. Si dejó seña, sigue a favor del cliente en su cuenta; si se la devolvés, cargalo en la planilla de caja como «Devolución a un cliente».</p></td></tr>` : ''}`; }).join('')}
+    </tbody></table></div><p class="small muted">«A favor» es lo que el cliente dejó de seña o entrega y todavía no usó.</p></section>`;
+}
+function segP(campo, ops) { return `<div class="seg">${ops.map(([v, t]) => `<button type="button" data-pago="${campo}" data-val="${v}" aria-pressed="${String(pago[campo]) === String(v)}">${t}</button>`).join('')}</div>`; }
+const MEDIOS_SENA = [['efectivo', 'Efectivo'], ['transferencia', 'Transferencia'], ['tarjeta', 'Tarjeta'], ['mp', 'Mercado Pago']];
+function formReserva() {
+  return `<div class="field"><label for="res-cliente">Para quién</label><input id="res-cliente" type="text" list="res-clientes" autocomplete="off" value="${esc(pago.resCliente)}" placeholder="Nombre y apellido"><datalist id="res-clientes">${Object.keys(S.ctas.clientes).map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
+    <div class="fields"><div class="field"><label for="res-sena">Seña</label><input id="res-sena" type="text" inputmode="decimal" autocomplete="off" data-monto value="${esc(pago.sena)}" placeholder="Si no deja, vacío"></div>
+    <div class="field"><span class="label">Cómo paga la seña</span>${segP('senaMedio', MEDIOS_SENA)}</div></div>
+    <p class="small muted">El par queda apartado: nadie más lo puede vender. La seña aparece en la planilla de caja y queda a favor del cliente. Cuando venga a buscarlo, está arriba en «Reservas»: tocás «Se lo lleva».</p>
+    <div class="row"><button type="button" class="btn" id="res-volver">Volver</button><button type="button" class="btn primary" id="res-guardar">Guardar reserva</button></div>`;
+}
+function cuentaInfo() {
+  const cli = pago.cliente.trim(); if (!cli) return '';
+  const af = aFavor(cli), total = carrito.reduce((s, c) => s + Number(c.precio || 0), 0);
+  return `<div class="note">${af ? `${esc(cli)} tiene <b>${fmt(af)}</b> a favor (seña o entrega). ` : ''}Se le cargan ${fmt(total)} en su cuenta${af ? `: le queda por pagar <b>${fmt(Math.max(0, total - af))}</b>` : ''}.</div>
+    <div class="fields"><div class="field"><label for="paga-ahora">Paga ahora</label><input id="paga-ahora" type="text" inputmode="decimal" autocomplete="off" data-monto value="${esc(pago.pagaAhora)}" placeholder="Si no paga nada, vacío"></div>
+    <div class="field"><span class="label">Con qué</span>${segP('pagaMedio', MEDIOS_SENA)}</div></div>`;
+}
+function efTarjeta(c, i) {
+  const a = S.arts[c.cod];
+  if (pago.medio !== 'tarjeta' || !a || !(a.ef > 0) || a.ef >= a.precio - 0.5 || Math.round(Number(c.precio)) === Math.round(a.ef)) return '';
+  return `<div class="small"><button type="button" class="btn small" data-eftar="${i}">Cobrar precio efectivo ${fmt(a.ef)}</button> <span class="muted">sólo si no hay promo del banco de esa tarjeta</span></div>`;
+}
+async function guardarReserva() {
+  const cli = pago.resCliente.trim(), sena = num(pago.sena);
+  if (!cli) { aviso('Poné para quién es la reserva.', true); const i = $('#res-cliente'); if (i) i.focus(); return; }
+  if (!carrito.every(c => Number(c.precio) > 0)) { aviso('Falta el precio de algún artículo.', true); return; }
+  const b = $('#res-guardar'); if (b) { b.disabled = true; b.textContent = 'Guardando…'; }
+  const filas = carrito.map(c => ({cod: c.cod, cliente: cli, fecha: d2s(HOY), precio: Math.round(Number(c.precio)), detalle: sena > 0 ? 'Seña ' + fmt(sena) : null}));
+  try { await grabar(db.from('reservas').insert(filas)); } catch (e) { return; }
+  const arts = carrito.map(c => artPlanilla({cod: c.cod, cant: 1})).join(' / '), sm = pago.senaMedio;
+  let senaOk = true;
+  if (sena > 0) { try { await grabar(db.from('caja_movs').insert({fecha: d2s(HOY), hora: horaAhora(), tipo: 'sena', medio: sm, detalle: 'Seña ' + arts, cliente: cli, monto: sena})); } catch (e) { senaOk = false; } }
+  ultimo = `<h3>Reserva guardada</h3><p>${esc(arts)} para <b>${esc(cli)}</b>.</p>${sena > 0 ? (senaOk ? `<p class="num">Dejó ${fmt(sena)} de seña (${MEDIOS_MOV[sm]}). Ya está en la planilla de caja.</p>` : '<div class="note bad">La seña no se guardó: cargala en la planilla de caja como «Seña o entrega de un cliente».</div>') : '<p>No dejó seña.</p>'}<p class="small muted">Cuando venga a buscarlo, está arriba en «Reservas»: tocá «Se lo lleva».</p><div><button type="button" class="btn primary" id="otra">Hacer otra venta</button></div>`;
+  carrito = []; pago = {medio: 'tarjeta', tarjeta: 'Visa', cuotas: 6, cupon: '', comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: '', reservar: false, resCliente: '', sena: '', senaMedio: 'efectivo', pagaAhora: '', pagaMedio: 'efectivo'};
+  await recargar();
+}
 function vVender() {
-  return `<section class="card"><h2>Nueva venta</h2>
+  return `${vReservas()}<section class="card"><h2>Nueva venta</h2>
     <div class="field"><label for="buscar">Buscar artículo</label><input id="buscar" type="search" placeholder="Escribí el modelo o el color, por ejemplo Appa" autocomplete="off"></div>
     <div id="resultados"></div></section>
     <section class="card" id="carrito"></section>`;
@@ -500,9 +551,9 @@ function renderResultados() {
   box.innerHTML = (q ? '' : '<p class="small muted">Algunos artículos con stock, de esta temporada y de stock viejo. Escribí para buscar otros.</p>') + gs.map(arts => {
     const a = arts[0], vieja = !esTemp(a);
     const pr = a.precio ? `<span class="small muted">Precio</span> <b class="num">${fmt(a.precio)}</b>${a.ef ? ` <span class="small muted">· Efectivo</span> <b class="num">${fmt(a.ef)}</b>` : ''}` : '<span class="pill warn">Sin precio: preguntale a Analía</span>';
-    const precio = vieja ? `<span class="pill warn">Stock viejo · ${esc(nombreTemp(a.temp))}</span> ${pr}${a.precio ? ` <span class="small">· No vender por debajo de <b class="num">${fmt(costoAct(a))}</b></span>` : ''}` : pr;
+    const precio = vieja ? `${a.temp === 'ART' ? '<span class="pill gray">Artesanales</span>' : `<span class="pill warn">Stock viejo · ${esc(nombreTemp(a.temp))}</span>`} ${pr}${a.precio ? ` <span class="small">· No vender por debajo de <b class="num">${fmt(costoAct(a))}</b></span>` : ''}` : pr;
     return `<div class="prod con-foto">${fotoDe(a)}<div class="prod-info"><div class="spread"><div><b>${esc(a.nombre)}</b> · ${esc(a.color)} <span class="pill gray">${esc(a.rubro)}</span></div><div class="row">${precio}${webTxt(a)}</div></div>
-      <div class="talles">${arts.map(x => { const enCarrito = carrito.filter(c => c.cod === x.cod).length; const quedan = x.stock - enCarrito; return `<button type="button" class="talle" data-add="${x.cod}" ${quedan <= 0 ? 'disabled' : ''} aria-label="Agregar talle ${esc(x.talle)}"><b>${esc(x.talle)}</b><small>${quedan <= 0 ? 'sin stock' : quedan + ' en stock'}</small></button>`; }).join('')}</div></div></div>`;
+      <div class="talles">${arts.map(x => { const enCarrito = carrito.filter(c => c.cod === x.cod && !c.reserva).length, res = reservadas(x.cod); const quedan = x.stock - res - enCarrito; return `<button type="button" class="talle" data-add="${x.cod}" ${quedan <= 0 ? 'disabled' : ''} aria-label="Agregar talle ${esc(x.talle)}"><b>${esc(x.talle)}</b><small>${quedan <= 0 ? (res ? 'reservado' : 'sin stock') : quedan + ' en stock'}${res && quedan > 0 ? ' · ' + res + ' reserv.' : ''}</small></button>`; }).join('')}</div></div></div>`;
   }).join('');
 }
 function renderCarrito() {
@@ -516,24 +567,26 @@ function renderCarrito() {
     const a = S.arts[c.cod], vieja = !esTemp(a), piso = costoAct(a);
     const aviso = vieja && Number(c.precio) < piso ? `<div class="small" style="color:var(--bad)">Está por debajo del mínimo de ${fmt(piso)}</div>` : vieja ? `<div class="small muted">Mínimo ${fmt(piso)}</div>` : a.precio ? `<div class="small muted">Precio ${fmt(a.precio)}${a.ef ? ' · Efectivo ' + fmt(a.ef) : ''}</div>` : '<div class="small muted">Sin precio en la lista</div>';
     return `<div class="line"><div><b>${esc(a.nombre)}</b> · ${esc(a.color)} · talle ${esc(a.talle)}<div class="cod">${a.cod}</div></div>
-      <div class="field"><label for="precio-${i}" class="small">Precio</label><input id="precio-${i}" type="text" inputmode="decimal" autocomplete="off" data-monto data-precio="${i}" value="${c.precio === '' || c.precio == null ? '' : fmtIn(c.precio)}">${aviso}${webLinea(c, i)}${promoGen(c, i)}${enDescuento(c) ? `<div class="small" style="color:var(--warn)">${fmt(refPrecio(a, pago.medio) - c.precio)} menos que ${pago.medio === 'efectivo' && a.ef > 0 ? 'el precio de efectivo' : 'la lista'}</div>` : ''}</div>
+      <div class="field"><label for="precio-${i}" class="small">Precio</label><input id="precio-${i}" type="text" inputmode="decimal" autocomplete="off" data-monto data-precio="${i}" value="${c.precio === '' || c.precio == null ? '' : fmtIn(c.precio)}">${aviso}${webLinea(c, i)}${promoGen(c, i)}${efTarjeta(c, i)}${enDescuento(c) ? `<div class="small" style="color:var(--warn)">${fmt(refPrecio(a, pago.medio) - c.precio)} menos que ${pago.medio === 'efectivo' && a.ef > 0 ? 'el precio de efectivo' : 'la lista'}</div>` : ''}</div>
       <button type="button" class="btn small" data-quitar="${i}" aria-label="Quitar">Quitar</button></div>`;
   }).join('');
   const seg = (campo, ops) => `<div class="seg">${ops.map(([v, t]) => `<button type="button" data-pago="${campo}" data-val="${v}" aria-pressed="${String(pago[campo]) === String(v)}">${t}</button>`).join('')}</div>`;
   const listo = ventaLista(), hayDesc = carrito.some(enDescuento);
-  box.innerHTML = `<h3>Venta</h3>${lineas}
+  if (pago.reservar) { box.innerHTML = `<h3>Reserva</h3>${lineas}` + formReserva(); return; }
+  const resv = carrito.find(c => c.reserva);
+  box.innerHTML = `<h3>Venta</h3>${resv ? `<div class="note">Reservado para <b>${esc(resv.cliente)}</b>: la reserva se cierra sola al confirmar.</div>` : ''}${lineas}
     <div class="field"><span class="label">Cómo paga</span>${seg('medio', [['tarjeta', 'Tarjeta'], ['transferencia', 'Transferencia'], ['efectivo', 'Efectivo'], ['mp', 'Mercado Pago'], ['cuenta', 'A cuenta']])}</div>
     ${pago.medio === 'tarjeta' ? `<div class="field"><span class="label">Tarjeta</span>${seg('tarjeta', [['Visa', 'Visa'], ['Master', 'Master'], ['Naranja', 'Naranja'], ['Naranja Z', 'Naranja Z'], ['Otra', 'Otra']])}</div>
     ${pago.tarjeta === 'Naranja Z' ? '' : `<div class="field"><span class="label">Cuotas</span>${seg('cuotas', [[1, '1 pago'], [3, '3'], [6, '6'], [9, '9'], [12, '12'], [18, '18']])}</div>`}
     <div class="field" style="max-width:260px"><label for="cupon">N° de cupón</label><input id="cupon" type="text" autocomplete="off" value="${esc(pago.cupon)}" placeholder="Por ejemplo 175/1823"></div>` : ''}
-    ${pago.medio === 'cuenta' ? `<div class="field"><label for="cliente">Cliente</label><input id="cliente" type="text" list="clientes-lista" value="${esc(pago.cliente)}" placeholder="Nombre y apellido"><datalist id="clientes-lista">${Object.keys(S.ctas.clientes).map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>` : ''}
+    ${pago.medio === 'cuenta' ? `<div class="field"><label for="cliente">Cliente</label><input id="cliente" type="text" list="clientes-lista" value="${esc(pago.cliente)}" placeholder="Nombre y apellido"><datalist id="clientes-lista">${Object.keys(S.ctas.clientes).map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>${cuentaInfo()}` : ''}
     <div class="field"><span class="label">Día de la venta</span>${seg('dia', [['hoy', 'Hoy'], ['ayer', 'Ayer']])}</div>
     <div class="field"><span class="label">Comprobante</span>${seg('comp', [['B', 'Factura B'], ['A', 'Factura A'], ['I', 'Movimiento interno']])}</div>
     ${pago.comp === 'A' ? `<div class="field"><label for="cuit">CUIT del cliente</label><input id="cuit" type="text" inputmode="numeric" value="${esc(pago.cuit)}" placeholder="11 números"></div>` : ''}
     ${pago.comp === 'I' ? '<p class="small muted">El movimiento interno descuenta el stock y suma en los números del local, pero no pasa por ARCA.</p>' : '<p class="small muted">Por ahora la factura se sigue haciendo como siempre. Cuando conectemos ARCA, va a salir desde acá.</p>'}
     ${hayDesc ? `<div class="field"><label for="motivo">Motivo del descuento</label><input id="motivo" type="text" autocomplete="off" value="${esc(pago.motivo)}" placeholder="Por ejemplo: cliente frecuente, tiene una falla"><span class="small muted">${ROL === 'analia' ? 'Queda anotado en Caja.' : 'Analía lo ve en Caja.'}</span></div>` : ''}
     <div class="spread"><div><div class="label">Total</div><div class="big num">${fmt(total)}</div></div>
-    <div class="row"><button type="button" class="btn" id="cancelar-venta">Cancelar</button><button type="button" class="btn primary" id="confirmar" ${listo ? '' : 'disabled'}>Confirmar venta</button></div></div>`;
+    <div class="row"><button type="button" class="btn" id="cancelar-venta">Cancelar</button>${carrito.some(c => c.reserva) ? '' : '<button type="button" class="btn" id="reservar">Reservar</button>'}<button type="button" class="btn primary" id="confirmar" ${listo ? '' : 'disabled'}>Confirmar venta</button></div></div>`;
 }
 // Descuento: se cobra menos que la lista (o que el precio de efectivo, si paga en efectivo).
 const refPrecio = (a, medio) => medio === 'efectivo' && a.ef > 0 ? a.ef : a.precio;
@@ -561,6 +614,8 @@ async function confirmarVenta() {
   const v = {id: (crypto.randomUUID ? crypto.randomUUID() : 'v' + Date.now()), fecha: pago.dia === 'ayer' ? d2s(addDays(HOY, -1)) : d2s(HOY), hora: pago.dia === 'ayer' ? '—' : String(ahora.getHours()).padStart(2, '0') + ':' + String(ahora.getMinutes()).padStart(2, '0'), items, medio: pago.medio, cuotas: pago.medio === 'tarjeta' ? Number(pago.cuotas) : 1, comp, vendio: PERFIL.nombre};
   if (pago.medio === 'tarjeta') { v.tarjeta = pago.tarjeta; if (pago.cupon.trim()) v.cupon = pago.cupon.trim(); if (pago.tarjeta === 'Naranja Z') v.cuotas = 1; }
   if (pago.medio === 'cuenta') v.cliente = pago.cliente.trim();
+  { const rc = carrito.find(c => c.reserva); if (rc && !v.cliente) v.cliente = rc.cliente; }
+  const conReserva = carrito.some(c => c.reserva), pagaAhora = pago.medio === 'cuenta' ? num(pago.pagaAhora) : NaN, pagaMedio = pago.pagaMedio;
   if (comp === 'A') v.cuit = pago.cuit.trim();
   if (carrito.some(enDescuento) && pago.motivo.trim()) v.motivo = pago.motivo.trim();
   const b = $('#confirmar'); if (b) { b.disabled = true; b.textContent = 'Guardando…'; }
@@ -569,11 +624,13 @@ async function confirmarVenta() {
   v.nro = fila.nro; v.en = new Date().toISOString();
   items.forEach(i => S.arts[i.cod].stock--);
   S.ventas.push(v);
-  if (v.cliente) {
+  if (v.cliente && v.medio === 'cuenta') {
     const m = {fecha: v.fecha, detalle: 'Compra ' + v.nro, cargo: totalVenta(v), pago: 0};
     (S.ctas.clientes[v.cliente] = S.ctas.clientes[v.cliente] || []).push(m);
     try { const r = await grabar(db.from('cuentas').insert({tipo: 'cliente', cliente: v.cliente, ...m}).select('id').single()); m.id = r.id; } catch (e) {}
   }
+  if (pagaAhora > 0) { try { await grabar(db.from('caja_movs').insert({fecha: v.fecha, hora: v.hora === '—' ? '' : v.hora, tipo: 'sena', medio: pagaMedio, detalle: 'Paga ' + v.nro, cliente: v.cliente, monto: pagaAhora})); } catch (e) { aviso('La venta se guardó, pero no lo que pagó: cargalo en la planilla de caja.', true); } }
+  if (conReserva || pagaAhora > 0) recargar();
   vendiendo = false;
   const fac = comp === 'I' ? '' : `<div class="note warn">Hacé la factura ${comp} como siempre: todavía no está conectado a ARCA.</div>`;
   let extra = '';
@@ -582,7 +639,7 @@ async function confirmarVenta() {
     extra = `<div class="note">${dd >= 0.95 ? `Esta venta pagó <b>${dd.toFixed(1).replace('.', ',')} días</b> más del local.` : dd > 0 ? `Esta venta pagó <b>${Math.round(dd * 24)} horas</b> más del local.` : 'Esta venta no llegó a cubrir su costo.'}${faltaParaResultado().length ? '' : ` Ahora el local está pagado hasta el <b>${fechaLarga(e.pagadoHasta)}</b>.`}</div>`;
   }
   ultimo = `<h3>Venta registrada</h3><p>${esc(v.nro)}${v.fecha !== d2s(HOY) ? ' · del ' + fechaCorta(v.fecha) : ''}</p><p class="num">${fmt(totalVenta(v))} · ${MEDIOS[v.medio]}${v.medio === 'tarjeta' ? ' en ' + v.cuotas + (v.cuotas === 1 ? ' pago' : ' cuotas') : ''}</p>${fac}${extra}<p class="small muted">Si te equivocaste, ${ROL === 'analia' ? 'la podés anular desde Caja' : 'avisale a Analía para que la anule'}.</p><div><button type="button" class="btn primary" id="otra">Hacer otra venta</button></div>`;
-  carrito = []; pago = {medio: 'tarjeta', tarjeta: 'Visa', cuotas: 6, cupon: '', comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: ''};
+  carrito = []; pago = {medio: 'tarjeta', tarjeta: 'Visa', cuotas: 6, cupon: '', comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: '', reservar: false, resCliente: '', sena: '', senaMedio: 'efectivo', pagaAhora: '', pagaMedio: 'efectivo'};
   renderCarrito(); renderResultados();
 }
 
@@ -809,7 +866,7 @@ function renderStock() {
   box.innerHTML = `<div class="row small"><span><b class="num">${un}</b> unidades en <b class="num">${lista.length}</b> artículos</span>${an ? `<span class="muted">·</span><span>Valen <b class="num">${fmt(val)}</b> al costo</span>${nRev && ft !== 'r' ? `<span class="muted">·</span><span><b>${nRev}</b> para revisar: tocá «Editar» para corregirlos</span>` : ''}` : ''}</div>
   <div class="tablewrap"><table class="stock"><thead><tr><th><span class="sr">Foto</span></th><th>Artículo</th><th>Talles</th><th class="num">Stock</th><th class="num">Precio</th>${an ? '<th class="num">Costo c/u</th><th class="num">En el local</th>' : ''}</tr></thead><tbody>
   ${lista.map(xs => { const a = xs[0], vieja = !esTemp(a), st = xs.reduce((t, x) => t + x.stock, 0);
-    const talles = xs.filter(x => x.stock > 0).map(x => `<span class="tl">${esc(x.talle)}<b>${x.stock}</b></span>`).join('') || '<span class="muted">sin stock</span>';
+    const talles = xs.filter(x => x.stock > 0).map(x => `<span class="tl">${esc(x.talle)}<b>${x.stock}</b>${reservadas(x.cod) ? `<small class="muted">${reservadas(x.cod)} reserv.</small>` : ''}</span>`).join('') || '<span class="muted">sin stock</span>';
     const meses = a.sk || iniTemp(a.temp) ? Math.max(0, Math.round(mesesEntre(s2d(a.ingreso), HOY))) + ' meses' : '—';
     return `<tr><td class="fcell">${fotoDe(a)}</td><td><b>${esc(a.nombre)}</b> · ${esc(a.color)}<div class="row small" style="gap:6px;margin-top:3px">${vieja ? `<span class="pill warn">${esc(nombreTemp(a.temp))}</span>` : `<span class="pill gray">${esc(T.nombre)}</span>`}<span class="muted">${esc(a.rubro)}</span>${an ? `<button type="button" class="btn small" data-editar-art="${esc(claveArt(a))}" aria-label="Editar ${esc(a.nombre + ' ' + a.color)}">${stockEdit === claveArt(a) ? 'Cerrar' : 'Editar'}</button>` : ''}</div>${an && a.obs && a.obs.length ? `<div class="revisar small"><b>Revisar:</b> ${a.obs.map(esc).join('. ')}.<div class="cod">Venía del Excel: ${esc(a.hoja)}</div></div>` : ''}</td>
     <td><div class="tls">${talles}</div></td><td class="num">${st === 0 ? '<span class="muted">0</span>' : st}</td>
@@ -1196,10 +1253,37 @@ document.addEventListener('click', ev => {
     const prev = pago.motivo.trim(); if (!prev) pago.motivo = m; else if (/^Promo web/.test(prev) && !prev.split(' + ').includes(m)) pago.motivo = prev + ' + ' + m;
     renderCarrito(); return;
   }
-  if (t.id === 'cancelar-venta') { carrito = []; pago = {medio: 'tarjeta', tarjeta: 'Visa', cuotas: 6, cupon: '', comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: ''}; renderCarrito(); renderResultados(); return; }
+  if (t.id === 'cancelar-venta') { carrito = []; pago = {medio: 'tarjeta', tarjeta: 'Visa', cuotas: 6, cupon: '', comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: '', reservar: false, resCliente: '', sena: '', senaMedio: 'efectivo', pagaAhora: '', pagaMedio: 'efectivo'}; renderCarrito(); renderResultados(); return; }
   if (t.id === 'confirmar') { confirmarVenta(); return; }
   if (t.id === 'otra') { ultimo = null; renderCarrito(); const b = $('#buscar'); if (b) { b.value = ''; b.focus(); } renderResultados(); return; }
   if (t.id === 'mov-agregar') { agregarMov(); return; }
+  if (t.id === 'reservar') { pago.reservar = true; renderCarrito(); const i = $('#res-cliente'); if (i) i.focus(); return; }
+  if (t.id === 'res-volver') { pago.reservar = false; renderCarrito(); return; }
+  if (t.id === 'res-guardar') { guardarReserva(); return; }
+  if (t.dataset.eftar !== undefined) {
+    const c = carrito[Number(t.dataset.eftar)], a = c && S.arts[c.cod]; if (!a) return;
+    c.precio = a.ef; const m = 'Precio efectivo con tarjeta (sin promo del banco)', prev = pago.motivo.trim();
+    if (!prev) pago.motivo = m; else if (!prev.split(' + ').includes(m)) pago.motivo = prev + ' + ' + m;
+    renderCarrito(); return;
+  }
+  if (t.dataset.llevar) {
+    const r = (S.reservas || []).find(x => x.id === t.dataset.llevar), a = r && S.arts[r.cod]; if (!a) return;
+    if (carrito.some(c => c.reserva && c.cliente !== r.cliente)) carrito = [];
+    if (!carrito.some(c => c.reserva === r.id)) carrito.push({cod: r.cod, precio: r.precio || a.precio || '', reserva: r.id, cliente: r.cliente});
+    ultimo = null;
+    const total = carrito.reduce((s, c) => s + Number(c.precio || 0), 0), af = aFavor(r.cliente);
+    pago = {medio: 'tarjeta', tarjeta: 'Visa', cuotas: 6, cupon: '', comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: '', reservar: false, resCliente: '', sena: '', senaMedio: 'efectivo', pagaAhora: '', pagaMedio: 'efectivo'};
+    if (af > 0) { pago.medio = 'cuenta'; pago.cliente = r.cliente; if (total > af) pago.pagaAhora = fmtIn(total - af); } else pago.medio = 'efectivo';
+    render(); const cc = $('#carrito'); if (cc) cc.scrollIntoView({behavior: 'smooth', block: 'start'}); return;
+  }
+  if (t.dataset.cancres) { cancelandoRes = t.dataset.cancres; render(); const i = $('#cancres-motivo'); if (i) i.focus(); return; }
+  if (t.id === 'cancres-no') { cancelandoRes = null; render(); return; }
+  if (t.id === 'cancres-ok') {
+    const i = $('#cancres-motivo'), m = i ? i.value.trim() : '';
+    if (m.length < 3) { aviso('Escribí por qué se cancela la reserva.', true); if (i) i.focus(); return; }
+    grabar(db.rpc('cancelar_reserva', {p_id: cancelandoRes, p_motivo: m})).then(cli => { cancelandoRes = null; aviso('Se canceló la reserva de ' + cli + '.'); return recargar(); }).catch(() => { cancelandoRes = null; render(); });
+    return;
+  }
   if (t.id === 'cerrar-caja') { cerrarCaja(); return; }
   if (t.id === 'retiro') { const c = S.cierres[cajaFecha], m = c ? c.efectivo - FONDO : 0; if (m > 0) agregarFila('retiros', S.retiros, {fecha: cajaFecha, monto: m}); return; }
   if (t.id === 'guardar-fijos') { document.querySelectorAll('[data-fijo]').forEach(i => S.fijos[Number(i.dataset.fijo)].monto = num(i.value) || 0); document.querySelectorAll('[data-fijo-desde]').forEach(i => S.fijos[Number(i.dataset.fijoDesde)].desde = i.value || null); grabar(db.from('fijos').upsert(S.fijos.map((f, i) => ({id: f.id, concepto: f.concepto, monto: f.monto, cada: f.cada || 'mes', desde: f.desde || null, hasta: f.hasta || null, orden: i})))).then(() => { const o = $('#fijos-ok'); if (o) o.textContent = 'Guardado'; }).catch(() => {}); return; }
@@ -1256,6 +1340,9 @@ document.addEventListener('input', ev => {
   if (t.id === 'motivo') { pago.motivo = t.value; const b = $('#confirmar'); if (b) b.disabled = !ventaLista(); return; }
   if (t.id === 'cuit') { pago.cuit = t.value; const b = $('#confirmar'); if (b) b.disabled = !ventaLista(); return; }
   if (t.id === 'cupon') { pago.cupon = t.value; return; }
+  if (t.id === 'res-cliente') { pago.resCliente = t.value; return; }
+  if (t.id === 'res-sena') { pago.sena = t.value; return; }
+  if (t.id === 'paga-ahora') { pago.pagaAhora = t.value; return; }
   if (t.id === 'mov-detalle') { movForm.detalle = t.value; return; }
   if (t.id === 'mov-cliente') { movForm.cliente = t.value; return; }
   if (t.id === 'mov-monto') { movForm.monto = t.value; return; }
@@ -1267,6 +1354,7 @@ document.addEventListener('change', ev => {
   if (t.dataset.precio !== undefined) { renderCarrito(); return; }
   if (t.id === 'st-rubro') { stockFiltro.rubro = t.value; renderStock(); return; }
   if (t.id === 'st-temp') { stockFiltro.temp = t.value; renderStock(); return; }
+  if (t.id === 'cliente') { renderCarrito(); return; }
   if (t.id === 'mov-tipo') { movForm.tipo = t.value; render(); return; }
   if (t.id === 'mov-medio') { movForm.medio = t.value; return; }
   if (t.id === 'caja-fecha' && t.value) { cajaFecha = t.value; render(); return; }
