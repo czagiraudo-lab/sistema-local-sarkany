@@ -687,18 +687,6 @@ function vTemporada() {
   const costoProm = r => { const xs = Object.values(S.arts).filter(a => esTemp(a) && a.rubro === r && a.costo > 0); const u = xs.reduce((s, a) => s + (a.compradas || 0), 0); return u ? xs.reduce((s, a) => s + a.costo * (a.compradas || 0), 0) / u : xs.length ? xs.reduce((s, a) => s + a.costo, 0) / xs.length : 0; };
   const sugTot = rubros.reduce((s, x) => s + x.sug, 0), sugCosto = rubros.reduce((s, x) => s + x.sug * costoProm(x.r), 0), cTot = rubros.reduce((s, x) => s + x.c, 0);
   const celdaSug = x => `<td class="num">${haySug ? `<b>${x.sug}</b>` : '—'}</td>`, agotado = x => haySug && x.agot ? '<div class="small muted">Se agotó</div>' : '';
-  const artsT = Object.values(S.arts).filter(esTemp), KM = 10, ORD_T = ['XS', 'S', 'M', 'L', 'XL', 'TU'];
-  const ordT = t => isNaN(t) ? 100 + ORD_T.indexOf(t) : Number(t);
-  const detalle = rubros.map(R => {
-    const xs = artsT.filter(a => a.rubro === R.r), C = xs.reduce((s, a) => s + (a.compradas || 0), 0), tw = {}, g = {};
-    xs.forEach(a => { tw[a.talle] = (tw[a.talle] || 0) + Math.max(0, (a.compradas || 0) - a.stock) + K * (C ? (a.compradas || 0) / C : 0); });
-    xs.forEach(a => { const m = g[a.nombre + '|' + a.color] = g[a.nombre + '|' + a.color] || {nombre: a.nombre, color: a.color, c: 0, q: 0, talles: []}; m.c += a.compradas || 0; m.q += a.stock; if (!m.talles.includes(a.talle)) m.talles.push(a.talle); });
-    const ms = Object.values(g).filter(m => m.c > 0);
-    ms.forEach(m => { m.v = m.c - m.q; m.agot = m.q === 0; m.talles.sort((a, b) => ordT(a) - ordT(b)); });
-    repartir(R.sug, ms.map(m => m.v + KM * m.c / (C || 1))).forEach((n, i) => { const m = ms[i], tt = m.talles.length > 1 ? repartir(n, m.talles.map(t => tw[t] || 0)) : [n]; m.sug = n; m.curva = m.talles.map((t, j) => [t, tt[j]]).filter(([, q]) => q > 0); });
-    ms.sort((a, b) => b.sug - a.sug || b.v - a.v || a.nombre.localeCompare(b.nombre));
-    return {R, ms};
-  }).filter(d => d.ms.length);
   return `<section class="card"><div class="spread"><h2>${esc(T.nombre)}</h2><span class="pill gray">Día ${diasEntre(T.ini, HOY) + 1} de ${e.dias}</span></div>
     ${completo ? `<p class="muted">Cuenta sólo la mercadería de esta temporada. Lo que vendés de stock viejo va abajo, en el resultado general. Todo sin IVA.</p>
     <div class="tablewrap"><table><tbody>
@@ -727,14 +715,8 @@ function vTemporada() {
       </tbody></table></div></section>
   </div>
   <section class="card"><h3>Compra sugerida para la próxima precompra</h3>
-    ${haySug ? `<p>Para la misma temporada del año que viene conviene pedir <b>${sugTot} unidades</b> (esta vez compraste ${cTot})${sugCosto ? `, unos <b>${fmt(Math.round(sugCosto / 1000) * 1000)}</b> al costo de hoy, sin IVA` : ''}. El detalle está en la columna «Sugerida» de cada tabla y, abajo, por modelo y color.</p>
-    <p class="small muted">Cómo se calcula: si se sigue vendiendo al ritmo de estos ${diasT} días, al ${fechaCorta(d2s(T.fin))} se van a vender esas unidades de cada rubro. En el calzado, los talles se reparten según lo que se vendió de cada uno, suavizado con la curva que compraste para que un talle con pocas ventas no quede en cero. «Se agotó» quiere decir que se vendió todo y que se podría haber vendido más. Diciembre y la liquidación suelen vender más rápido que el promedio, así que tomalo como un piso. Se actualiza solo: hoy van ${diasT} de ${diasTot} días.</p>
-    <h3 style="margin-top:16px">Por modelo y color</h3>
-    <p class="small muted">Cada rubro se reparte según lo que vendió cada modelo en cada color, y los talles salen de la curva del rubro. El año que viene los modelos van a ser otros: sirve para ver qué tipo de modelo y qué colores conviene pedir más y cuáles menos.</p>
-    ${detalle.map(({R, ms}) => `<details style="margin-top:8px"><summary><b>${R.r}</b> · ${R.sug} unidades en ${ms.filter(m => m.sug).length} modelos y colores</summary>
-      <div class="tablewrap"><table><thead><tr><th>Modelo</th><th>Color</th><th class="num">Compraste</th><th class="num">Vendiste</th><th class="num">Sugerida</th><th>Talles</th></tr></thead><tbody>
-      ${ms.map(m => `<tr${m.sug ? '' : ' class="sub"'}><td><b>${esc(m.nombre)}</b>${m.agot ? '<div class="small muted">Se agotó</div>' : ''}</td><td>${esc(m.color)}</td><td class="num">${m.c}</td><td class="num">${m.v}</td><td class="num"><b>${m.sug}</b></td><td class="small">${m.curva.map(([t, q]) => `${esc(t)}: ${q}`).join(' · ') || (m.v ? '—' : 'No se vendió')}</td></tr>`).join('')}
-      </tbody></table></div></details>`).join('')}` : `<p class="muted">Aparece a partir del día 30 de la temporada, cuando ya hay ventas suficientes para calcularla.</p>`}
+    ${haySug ? `<p>Para la misma temporada del año que viene conviene pedir <b>${sugTot} unidades</b> (esta vez compraste ${cTot})${sugCosto ? `, unos <b>${fmt(Math.round(sugCosto / 1000) * 1000)}</b> al costo de hoy, sin IVA` : ''}. El detalle está en la columna «Sugerida» de cada tabla.</p>
+    <p class="small muted">Cómo se calcula: si se sigue vendiendo al ritmo de estos ${diasT} días, al ${fechaCorta(d2s(T.fin))} se van a vender esas unidades de cada rubro. En el calzado, los talles se reparten según lo que se vendió de cada uno, suavizado con la curva que compraste para que un talle con pocas ventas no quede en cero. «Se agotó» quiere decir que se vendió todo y que se podría haber vendido más. Diciembre y la liquidación suelen vender más rápido que el promedio, así que tomalo como un piso. Se actualiza solo: hoy van ${diasT} de ${diasTot} días.</p>` : `<p class="muted">Aparece a partir del día 30 de la temporada, cuando ya hay ventas suficientes para calcularla.</p>`}
   </section>
   ${completo ? `<section class="card"><h3>Resultado general, con el stock viejo</h3>
     <div class="tablewrap"><table><tbody>
