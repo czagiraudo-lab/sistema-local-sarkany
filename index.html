@@ -508,8 +508,8 @@ function cuentaInfo() {
 }
 function efTarjeta(c, i) {
   const a = S.arts[c.cod];
-  if (pago.medio !== 'tarjeta' || !a || !(a.ef > 0) || a.ef >= a.precio - 0.5 || Math.round(Number(c.precio)) === Math.round(a.ef)) return '';
-  return `<div class="small"><button type="button" class="btn small" data-eftar="${i}">Cobrar precio efectivo ${fmt(a.ef)}</button> <span class="muted">sólo si no hay promo del banco de esa tarjeta</span></div>`;
+  if (!['tarjeta', 'efectivo', 'transferencia'].includes(pago.medio) || !a || !(a.ef > 0) || a.ef >= a.precio - 0.5 || Math.round(Number(c.precio)) === Math.round(a.ef)) return '';
+  return `<div class="small"><button type="button" class="btn small" data-eftar="${i}">Cobrar precio efectivo ${fmt(a.ef)}</button>${pago.medio === 'tarjeta' ? ' <span class="muted">sólo si no hay promo del banco de esa tarjeta</span>' : ''}</div>`;
 }
 async function guardarReserva() {
   const cli = pago.resCliente.trim(), sena = num(pago.sena);
@@ -591,12 +591,12 @@ function renderCarrito() {
     <div class="row"><button type="button" class="btn" id="cancelar-venta">Cancelar</button>${carrito.some(c => c.reserva) ? '' : '<button type="button" class="btn" id="reservar">Reservar</button>'}<button type="button" class="btn primary" id="confirmar" ${listo ? '' : 'disabled'}>Confirmar venta</button></div></div>`;
 }
 // Descuento: se cobra menos que la lista (o que el precio de efectivo, si paga en efectivo).
-const refPrecio = (a, medio) => medio === 'efectivo' && a.ef > 0 ? a.ef : a.precio;
+const refPrecio = (a, medio) => (medio === 'efectivo' || medio === 'transferencia') && a.ef > 0 ? a.ef : a.precio;
 const enDescuento = c => { const a = S.arts[c.cod], r = a ? refPrecio(a, pago.medio) : 0; return r > 0 && Number(c.precio) > 0 && Number(c.precio) < r - 0.5; };
 function ventaLista() { return carrito.every(c => Number(c.precio) > 0) && (pago.comp !== 'A' || pago.cuit.trim().length >= 11) && (pago.medio !== 'cuenta' || pago.cliente.trim()) && (!carrito.some(enDescuento) || pago.motivo.trim().length >= 3); }
 function descuentosDe(v) {
   if (v.medio === 'analia' || v.medio === 'empleada') return [];
-  return v.items.filter(i => i.lista != null).map(i => { const r = v.medio === 'efectivo' && i.ef > 0 ? i.ef : i.lista; return {i, r, d: r - i.precio}; }).filter(x => x.r > 0 && x.d >= 1);
+  return v.items.filter(i => i.lista != null).map(i => { const r = (v.medio === 'efectivo' || v.medio === 'transferencia') && i.ef > 0 ? i.ef : i.lista; return {i, r, d: r - i.precio}; }).filter(x => x.r > 0 && x.d >= 1);
 }
 function vDescuentos() {
   const desde = d2s(addDays(HOY, -30));
@@ -1264,7 +1264,8 @@ document.addEventListener('click', ev => {
   if (t.id === 'res-guardar') { guardarReserva(); return; }
   if (t.dataset.eftar !== undefined) {
     const c = carrito[Number(t.dataset.eftar)], a = c && S.arts[c.cod]; if (!a) return;
-    c.precio = a.ef; const m = 'Precio efectivo con tarjeta (sin promo del banco)', prev = pago.motivo.trim();
+    c.precio = a.ef; if (pago.medio !== 'tarjeta') { renderCarrito(); return; }
+    const m = 'Precio efectivo con tarjeta (sin promo del banco)', prev = pago.motivo.trim();
     if (!prev) pago.motivo = m; else if (!prev.split(' + ').includes(m)) pago.motivo = prev + ' + ' + m;
     renderCarrito(); return;
   }
