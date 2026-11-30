@@ -393,7 +393,7 @@ function vInicio() {
     + `<div class="bar hoy" title="Hoy: ${fmt(totHoy)}"><i style="height:${Math.round(totHoy / max * 100)}%"></i><span>Hoy</span></div>`;
   const cerrado = HOY.getDay() === 0;
   const comparacion = `<section class="card">
-    <div class="spread"><h3>Hoy contra los últimos 6 ${DIAS_PL[HOY.getDay()]}</h3><span class="pill ${totHoy >= prom ? '' : 'gray'}">${cerrado ? 'Hoy el local está cerrado' : totHoy >= prom ? 'Por encima del promedio' : 'Todavía por debajo del promedio'}</span></div>
+    <div class="spread"><h3>Hoy contra los últimos 6 ${DIAS_PL[HOY.getDay()]}</h3><span class="pill ${totHoy >= prom && prom ? '' : 'gray'}">${cerrado ? 'Hoy el local está cerrado' : !prom ? 'Todavía no hay días anteriores para comparar' : totHoy >= prom ? 'Por encima del promedio' : 'Todavía por debajo del promedio'}</span></div>
     <div class="grid3"><div><div class="label">Hoy llevás</div><div class="big num">${fmt(totHoy)}</div><div class="small muted">${ventasHoy.length} ${ventasHoy.length === 1 ? 'venta' : 'ventas'}</div></div>
     <div><div class="label">Promedio de los últimos 6</div><div class="big num">${fmt(prom)}</div></div></div>
     <div class="bars" role="img" aria-label="Ventas de hoy comparadas con los últimos 6 días iguales">${barras}</div>
