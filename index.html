@@ -243,9 +243,10 @@ function margenVenta(v) {
 function mesKey(y, m) { return y + '-' + String(m + 1).padStart(2, '0'); }
 function costoLia(y, m) {
   const r = (S.recibos || []).find(x => x.mes === mesKey(y, m));
-  return r ? {monto: r.sueldo + r.cargas - (r.sac || 0) * (1 + TASA_SAC), real: true, r} : {monto: Number(S.empleadaCosto || 0), real: false};
+  return r ? {monto: r.sueldo + r.cargas - (r.sac || 0) * (1 + TASA_SAC), real: true, r} : {monto: Number(S.empleadaCosto || 0) || ultimoCostoLia(), real: false};
 }
 const TASA_SAC = 0.2896;
+function ultimoCostoLia() { const r = (S.recibos || []).slice().sort((a, b) => a.mes < b.mes ? 1 : -1)[0]; return r ? r.sueldo + r.cargas - (r.sac || 0) * (1 + TASA_SAC) : 0; }
 const CADA = {semana: 'Todas las semanas', mes: 'Todos los meses', 'año': 'Una vez por año'};
 function mensual(g) { const m = Number(g.monto || 0); return g.cada === 'semana' ? m * 52 / 12 : g.cada === 'año' ? m / 12 : m; }
 // Aguinaldo que se guarda cada mes: 1/12 de lo remunerativo más sus contribuciones. Sin recibo, la proporción del último recibo.
@@ -818,7 +819,7 @@ function vGastos() {
       ${lista.map(g => `<tr><td>${fechaCorta(g.fecha)}</td><td>${esc(g.concepto)}</td><td class="num">${fmt(g.monto)}</td><td>${g.id ? `<button type="button" class="btn small" data-borrar-gasto="${esc(g.id)}" aria-label="Quitar ${esc(g.concepto)}">Quitar</button>` : ''}</td></tr>`).join('')}
     </tbody></table></div>` : '<p class="empty">Todavía no hay gastos de una sola vez.</p>'}
   </section>
-  <section class="card"><h2>Cómo se cuentan los sueldos</h2>  <section class="card"><h2>Cómo se cuentan los sueldos</h2>
+  <section class="card"><h2>Cómo se cuentan los sueldos</h2>
     <p>Cada sueldo cuenta en el mes trabajado, aunque se pague el mes siguiente. El sueldo de marzo se paga en abril, pero suma en marzo, que ya es Invierno.</p>
     <p>El aguinaldo se paga en junio y en diciembre, pero el sistema lo reparte mes a mes: cada mes trabajado guarda la doceava parte. Así una temporada no carga con el aguinaldo que se ganó en la otra.</p>
     <p class="small muted">En el caso de Lia, la doceava se calcula sobre lo remunerativo del recibo, más las contribuciones que paga el empleador sobre el aguinaldo (28,96 %). Las sumas no remunerativas del convenio no generan aguinaldo.</p>
@@ -829,7 +830,7 @@ function vGastos() {
     <p class="small muted">El sueldo de Analía parte de ${fmt(BASE.monto)} en noviembre de 2026 y se ajusta por inflación. En el prototipo el IPC es de ejemplo (2 % mensual); en el sistema real se toma del INDEC.</p>
   </section></div>
   <section class="card"><h2>Recibos de Lia</h2>
-    <p class="small muted">Cuando te llegan por mail o WhatsApp el recibo de sueldo y el formulario 931 de cargas sociales, arrastralos acá o copialos y pegalos con Ctrl+V. Mientras falte el recibo de un mes, el sistema usa el estimado de <span class="num">${fmt(S.empleadaCosto)}</span>.</p>
+    <p class="small muted">Cuando te llegan por mail o WhatsApp el recibo de sueldo y el formulario 931 de cargas sociales, arrastralos acá o copialos y pegalos con Ctrl+V. Mientras falte el recibo de un mes, el sistema usa el estimado de <span class="num">${fmt(Number(S.empleadaCosto || 0) || ultimoCostoLia())}</span>${S.empleadaCosto ? "" : ", el costo del último recibo"}.</p>
     <label class="drop" id="drop" for="rec-archivo"><input id="rec-archivo" type="file" accept=".pdf,image/*" multiple hidden><b>Soltá o pegá acá el recibo y el 931</b><span class="small muted" id="drop-lista">${archivosRecibo.length ? 'Listos para guardar: ' + archivosRecibo.map(esc).join(', ') : 'PDF o foto. También podés tocar acá para elegirlos.'}</span></label>
     <div class="fields">
       <div class="field"><label for="rec-mes">Mes trabajado</label><select id="rec-mes">${mesesOpts}</select></div>
