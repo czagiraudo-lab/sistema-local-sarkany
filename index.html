@@ -608,7 +608,7 @@ function vCaja() {
     ${hist.map(([d, x]) => `<tr><td>${DIAS[s2d(d).getDay()]} ${fechaCorta(d)}</td><td class="num">${fmt(x.posnet || 0)}</td><td class="num">${fmt(x.mp || 0)}</td><td class="num">${fmt(x.efectivo || 0)}</td><td class="num">${fmt(S.retiros.filter(r => r.fecha === d).reduce((s, r) => s + r.monto, 0))}</td><td><span class="pill ${x.estado === 'ok' ? '' : 'bad'}">${x.estado === 'ok' ? 'Sin diferencias' : 'Con diferencia'}</span></td></tr>`).join('')}
   </tbody></table></div></section>`;
 }
-const DESTINOS = {banco: 'Depositar en el Galicia', fijo: 'Pagar alquiler u otro gasto fijo', gasto: 'Pagar otro gasto', sueldo: 'Retira Analía (a cuenta de su sueldo)', otro: 'Otro'};
+const DESTINOS = {banco: 'Depositar en el Galicia', fijo: 'Pagar alquiler u otro gasto fijo', gasto: 'Pagar otro gasto', sueldo: 'Retira Analía (a cuenta de su sueldo)', retiro: 'Retira Analía (aparte del sueldo)', otro: 'Otro'};
 function saldoGuardado() { return S.retiros.reduce((s, r) => s + r.monto, 0) - (S.usos || []).reduce((s, u) => s + u.monto, 0); }
 function vGuardado() {
   const movs = S.retiros.map(r => ({fecha: r.fecha, detalle: 'Retirado de la caja del local', entra: r.monto, sale: 0}))
@@ -623,7 +623,7 @@ function vGuardado() {
       <div class="field"><label for="uso-detalle">Detalle</label><input id="uso-detalle" type="text" placeholder="Opcional"></div>
       <div class="field" style="align-self:end"><button type="button" class="btn primary" id="uso-guardar">Anotar</button></div>
     </div>
-    <p class="small muted">"Pagar otro gasto" lo suma a Gastos. "Retira Analía" lo descuenta de lo que le queda por cobrar de su sueldo en el mes. Depositar o pagar un gasto fijo no cambia el resultado: sólo mueve la plata.</p>
+    <p class="small muted">"Pagar otro gasto" lo suma a Gastos. "Retira Analía (a cuenta de su sueldo)" lo descuenta de lo que le queda por cobrar en el mes. "Retira Analía (aparte del sueldo)" es plata que se lleva para lo que quiera: sale del efectivo guardado y no toca su sueldo ni el resultado. Depositar o pagar un gasto fijo no cambia el resultado: sólo mueve la plata.</p>
     <div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Movimiento</th><th class="num">Entra</th><th class="num">Sale</th></tr></thead><tbody>
       ${movs.map(m => `<tr><td>${fechaCorta(m.fecha)}</td><td>${esc(m.detalle)}</td><td class="num">${m.entra ? fmt(m.entra) : ''}</td><td class="num">${m.sale ? fmt(m.sale) : ''}</td></tr>`).join('')}
     </tbody></table></div></section>`;
