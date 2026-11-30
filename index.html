@@ -704,7 +704,7 @@ function vTemporada() {
     <p class="small muted">Esos ${fmt(res)} están así: ${fmt(plata)} en plata, más ${fmt(stockT)} en mercadería de la temporada guardada (al costo), menos ${fmt(deuda)} que falta pagarle a Sarkany. No es otro número: es el mismo resultado, mirado por dónde está.</p>` : pendiente}
   </section>
   ${galicia}
-  <div class="grid2">
+  <div class="grid2" style="grid-template-columns: 1fr">
     <section class="card"><h3>Curva de talles del calzado</h3><p class="small muted">Para la próxima precompra: qué talles se venden de verdad y en cuáles sobra.</p>
       <div class="tablewrap"><table><thead><tr><th>Talle</th><th class="num">Compraste</th><th class="num">Vendiste</th><th>Vendido</th><th class="num">Sugerida</th></tr></thead><tbody>
       ${curva.map(x => `<tr><td><b>${x.t}</b>${agotado(x)}</td><td class="num">${x.c}</td><td class="num">${x.v}</td><td><div class="row" style="flex-wrap:nowrap">${meter(x.c ? x.v / x.c : 0)}<span class="small num">${x.c ? Math.round(x.v / x.c * 100) : 0}%</span></div></td>${celdaSug(x)}</tr>`).join('')}
