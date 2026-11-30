@@ -521,7 +521,7 @@ async function guardarReserva() {
   const arts = carrito.map(c => artPlanilla({cod: c.cod, cant: 1})).join(' / '), sm = pago.senaMedio;
   let senaOk = true;
   if (sena > 0) { try { await grabar(db.from('caja_movs').insert({fecha: d2s(HOY), hora: horaAhora(), tipo: 'sena', medio: sm, detalle: 'Seña ' + arts, cliente: cli, monto: sena})); } catch (e) { senaOk = false; } }
-  ultimo = `<h3>Reserva guardada</h3><p>${esc(arts)} para <b>${esc(cli)}</b>.</p>${sena > 0 ? (senaOk ? `<p class="num">Dejó ${fmt(sena)} de seña (${MEDIOS_MOV[sm]}). Ya está en la planilla de caja.</p>` : '<div class="note bad">La seña no se guardó: cargala en la planilla de caja como «Seña o entrega de un cliente».</div>') : '<p>No dejó seña.</p>'}<p class="small muted">Cuando venga a buscarlo, está arriba en «Reservas»: tocá «Se lo lleva».</p><div><button type="button" class="btn primary" id="otra">Hacer otra venta</button></div>`;
+  ultimo = `<h3>Reserva guardada</h3><p>${esc(arts)} para <b>${esc(cli)}</b>.</p>${sena > 0 ? (senaOk ? `<p class="num">Dejó ${fmt(sena)} de seña (${MEDIOS_MOV[sm]}). Ya está en la planilla de caja.</p>` : '<div class="note bad">La seña no se guardó: anotala y avisá, que se carga a mano.</div>') : '<p>No dejó seña.</p>'}<p class="small muted">Cuando venga a buscarlo, está arriba en «Reservas»: tocá «Se lo lleva».</p><div><button type="button" class="btn primary" id="otra">Hacer otra venta</button></div>`;
   carrito = []; pago = {medio: 'tarjeta', tarjeta: 'Visa', cuotas: 6, cupon: '', comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: '', reservar: false, resCliente: '', sena: '', senaMedio: 'efectivo', pagaAhora: '', pagaMedio: 'efectivo'};
   await recargar();
 }
@@ -654,7 +654,7 @@ const AYUDA_MOV = {
   gasto: ['Por ejemplo: bolsas de papel', 'Se suma solo a Gastos.'],
   devolucion: ['Por ejemplo: diferencia por cambio', 'Se descuenta de lo que el cliente tiene a favor en su cuenta.'],
   salida: ['Qué salió de la caja', 'Sólo queda en la planilla.']};
-let movForm = {tipo: 'sena', medio: 'efectivo', cliente: '', detalle: '', monto: ''};
+let movForm = {tipo: 'ingreso', medio: 'efectivo', cliente: '', detalle: '', monto: ''};
 function formaPago(v) {
   if (v.medio === 'tarjeta') return (v.tarjeta || 'Tarjeta') + (v.tarjeta === 'Naranja Z' ? '' : ' ' + v.cuotas) + (v.cupon ? ' · N° ' + v.cupon : '');
   if (v.medio === 'cuenta') return 'A cuenta · ' + (v.cliente || '');
@@ -700,7 +700,7 @@ function vCaja() {
     </tbody></table></div>` : '<p class="empty">Todavía no hay nada cargado este día.</p>'}
     <h3>Cargar algo que no es una venta</h3>
     <div class="fields" style="align-items:end">
-      <div class="field"><label for="mov-tipo">Qué es</label><select id="mov-tipo">${Object.entries(TIPOS_MOV).map(([k, [t, sg]]) => `<option value="${k}" ${movForm.tipo === k ? 'selected' : ''}>${t} (${sg > 0 ? 'entra' : 'sale'})</option>`).join('')}</select></div>
+      <div class="field"><label for="mov-tipo">Qué es</label><select id="mov-tipo">${Object.entries(TIPOS_MOV).filter(([k]) => k !== 'sena').map(([k, [t, sg]]) => `<option value="${k}" ${movForm.tipo === k ? 'selected' : ''}>${t} (${sg > 0 ? 'entra' : 'sale'})</option>`).join('')}</select></div>
       <div class="field"><label for="mov-medio">Forma de pago</label><select id="mov-medio">${Object.entries(MEDIOS_MOV).map(([k, t]) => `<option value="${k}" ${movForm.medio === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
       ${conCli ? `<div class="field"><label for="mov-cliente">Cliente</label><input id="mov-cliente" type="text" list="mov-clientes" autocomplete="off" value="${esc(movForm.cliente)}" placeholder="Nombre y apellido"><datalist id="mov-clientes">${Object.keys(S.ctas.clientes).map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>` : ''}
       <div class="field"><label for="mov-detalle">Detalle</label><input id="mov-detalle" type="text" autocomplete="off" value="${esc(movForm.detalle)}" placeholder="${esc(phDet)}"></div>
@@ -1373,7 +1373,9 @@ document.addEventListener('dragover', ev => { const d = ev.target.closest && ev.
 document.addEventListener('dragleave', ev => { const d = ev.target.closest && ev.target.closest('#drop'); if (d) d.classList.remove('over'); });
 document.addEventListener('drop', ev => { const d = ev.target.closest && ev.target.closest('#drop'); if (d) { ev.preventDefault(); d.classList.remove('over'); sumarArchivos(ev.dataTransfer.files); } });
 document.addEventListener('paste', ev => { if (vistaActual() === 'gastos' && ev.clipboardData && ev.clipboardData.files.length) { ev.preventDefault(); sumarArchivos(ev.clipboardData.files); } });
-window.addEventListener('hashchange', render);
+window.addEventListener('hashchange', () => { if (d2s(new Date()) !== d2s(HOY)) { location.reload(); return; } if (vistaActual() === 'caja') cajaFecha = d2s(HOY); render(); });
+// Si la página quedó abierta de un día para el otro, al volver se recarga con la fecha nueva.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && d2s(new Date()) !== d2s(HOY)) location.reload(); });
 // Foto ampliada al pasar el mouse
 const zoomImg = document.createElement('img');
 zoomImg.id = 'foto-zoom'; zoomImg.alt = ''; zoomImg.hidden = true; document.body.append(zoomImg);
