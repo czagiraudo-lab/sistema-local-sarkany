@@ -1231,7 +1231,7 @@ document.addEventListener('click', ev => {
   if (t.id === 'ec-comparar') { compararSarkany(); return; }
   if (t.dataset.add) { const a = S.arts[t.dataset.add]; ultimo = null; carrito.push({cod: a.cod, precio: a.precio || ''}); renderCarrito(); renderResultados(); return; }
   if (t.dataset.quitar) { carrito.splice(Number(t.dataset.quitar), 1); renderCarrito(); renderResultados(); return; }
-  if (t.dataset.pago) { const v = t.dataset.val; pago[t.dataset.pago] = t.dataset.pago === 'cuotas' ? Number(v) : v; if (t.dataset.pago === 'medio' && v === 'efectivo' && pago.comp === 'A') pago.comp = 'B'; renderCarrito(); return; }
+  if (t.dataset.pago) { const v = t.dataset.val; pago[t.dataset.pago] = t.dataset.pago === 'cuotas' ? Number(v) : v; if (t.dataset.pago === 'medio') { if (v === 'efectivo') pago.comp = 'I'; else if (pago.comp === 'I') pago.comp = 'B'; } renderCarrito(); return; }
   if (t.dataset.anular) { anulando = t.dataset.anular; render(); const i = $('#anular-motivo'); if (i) i.focus(); return; }
   if (t.id === 'anular-no') { anulando = null; render(); return; }
   if (t.id === 'anular-ok') {
