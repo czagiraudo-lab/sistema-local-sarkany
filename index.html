@@ -749,12 +749,12 @@ function vCompras() {
     ${sinDebitar > 1 ? `<div class="note" style="margin-top:10px"><b>Ojo con el banco: ${fmt(sinDebitar)} en echeqs todavía no salieron del Galicia.</b> Para Sarkany ya están pagados (los cuenta el día que se los entregaste), pero la plata va a salir de la cuenta cuando venza cada echeq.</div>` : ''}
     <p class="small muted">Montos con IVA, como los imprime Sarkany.</p></section>
   <section class="card"><h3>Movimientos del resumen</h3><div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Comprobante</th><th class="num">Debe</th><th class="num">Haber</th><th class="num">Saldo</th><th>Prendas</th></tr></thead><tbody>
-    ${cta.map(m => `<tr><td>${m.tipo === 'ANT' ? '' : fechaCorta(m.fecha)}</td><td>${esc(nombre(m))}</td><td class="num">${m.debe ? fmt(m.debe) : ''}</td><td class="num">${m.haber ? fmt(m.haber) : ''}</td><td class="num">${fmt(m.saldo)}</td><td>${m.tipo === 'FA' || m.tipo === 'NC' ? (conDetalle.has(m.tipo + ' ' + m.nro) ? '<span class="pill">Con detalle</span>' : '<span class="pill gray">Falta el detalle</span>') : ''}</td></tr>`).join('')}
+    ${[...cta].reverse().map(m =>`<tr><td>${m.tipo === 'ANT' ? '' : fechaCorta(m.fecha)}</td><td>${esc(nombre(m))}</td><td class="num">${m.debe ? fmt(m.debe) : ''}</td><td class="num">${m.haber ? fmt(m.haber) : ''}</td><td class="num">${fmt(m.saldo)}</td><td>${m.tipo === 'FA' || m.tipo === 'NC' ? (conDetalle.has(m.tipo + ' ' + m.nro) ? '<span class="pill">Con detalle</span>' : '<span class="pill gray">Falta el detalle</span>') : ''}</td></tr>`).join('')}
   </tbody></table></div>
-  <p class="small muted">Saldo negativo = a tu favor. «Falta el detalle»: para saber qué prendas trajo esa factura hace falta su PDF, que Sarkany manda por mail.</p></section>`;
+  <p class="small muted">Lo más nuevo arriba. Saldo negativo = a tu favor. «Falta el detalle»: para saber qué prendas trajo esa factura hace falta su PDF, que Sarkany manda por mail.</p></section>`;
   return `${resumen}
   <section class="card"><h3>Echeqs debitados del Galicia</h3><div class="tablewrap"><table><thead><tr><th>Número</th><th>Fecha de cobro</th><th class="num">Monto</th></tr></thead><tbody>
-    ${S.echeqs.map(x => `<tr><td class="num">${x.nro}</td><td>${fechaLarga(s2d(x.fecha))}</td><td class="num">${fmt(x.monto)}</td></tr>`).join('')}
+    ${[...S.echeqs].sort((a, b) => a.fecha < b.fecha ? 1 : -1).map(x =>`<tr><td class="num">${x.nro}</td><td>${fechaLarga(s2d(x.fecha))}</td><td class="num">${fmt(x.monto)}</td></tr>`).join('')}
   </tbody></table></div></section>
   <section class="card"><div class="spread"><h3>Facturas con el detalle de cada prenda</h3><span class="pill">${S.facturas.length} de ${cuantas('FA') + cuantas('NC') || S.facturas.length}</span></div>
     ${[...S.facturas].sort((a, b) => b.fecha < a.fecha ? -1 : 1).map(f => `<details><summary><div class="spread" style="display:inline-flex;width:calc(100% - 20px)"><span><b>${f.tipo === 'FA' ? 'Factura A' : 'Nota de crédito A'}</b> ${f.nro} · ${fechaLarga(s2d(f.fecha))}</span><span class="num">${fmt(signo(f) * neto(f) * 1.21)}</span></div></summary>
