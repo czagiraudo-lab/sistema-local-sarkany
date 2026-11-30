@@ -1104,14 +1104,14 @@ document.addEventListener('click', ev => {
     const c = carrito[Number(t.dataset.promoTr)], w = c && webDe(S.arts[c.cod]), pg = w && S.promosWeb[w.t || 'ricky']; if (!pg || !pg.tr) return;
     c.precio = Math.round(w.lista * (1 - pg.tr / 100));
     const m = 'Promo ' + webEt(w) + ' −' + pg.tr + ' % con transferencia o débito';
-    if (!pago.motivo.trim() || /^Promo web/.test(pago.motivo)) pago.motivo = m;
+    const prev = pago.motivo.trim(); if (!prev) pago.motivo = m; else if (/^Promo web/.test(prev) && !prev.split(' + ').includes(m)) pago.motivo = prev + ' + ' + m;
     renderCarrito(); return;
   }
   if (t.dataset.promo !== undefined) {
     const c = carrito[Number(t.dataset.promo)], w = c && webDe(S.arts[c.cod]); if (!w) return;
     c.precio = Math.round(w.precio);
     const m = 'Promo ' + webEt(w) + ' −' + pctPromo(w) + ' %';
-    if (!pago.motivo.trim() || /^Promo web/.test(pago.motivo)) pago.motivo = m;
+    const prev = pago.motivo.trim(); if (!prev) pago.motivo = m; else if (/^Promo web/.test(prev) && !prev.split(' + ').includes(m)) pago.motivo = prev + ' + ' + m;
     renderCarrito(); return;
   }
   if (t.id === 'cancelar-venta') { carrito = []; pago = {medio: 'tarjeta', cuotas: 6, comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: ''}; renderCarrito(); renderResultados(); return; }
