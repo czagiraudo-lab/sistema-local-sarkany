@@ -168,7 +168,7 @@ input[type="password"] { width: 100%; padding: 9px 11px; border: 1px solid var(-
 <script>
 'use strict';
 // ---------- Constantes ----------
-const CF = {1: 0, 3: 0.06, 6: 0.12, 12: 0.22, 18: 0.32}; // costo de cuotas sin interés (estimado)
+const CF = {1: 0, 3: 0.06, 6: 0.12, 9: 0.17, 12: 0.22, 18: 0.32}; // costo de cuotas sin interés (estimado)
 const ARANCEL = 0.018, MPFEE = 0.008, IIBB = 0.0475, IPC = 0.02, FONDO = 50000;
 const BASE = {y: 2026, m: 10, monto: 1500000}; // noviembre 2026
 const RUBRO = {'1F': 'Calzado', RC: 'Ropa', RM: 'Ropa', RN: 'Ropa', RW: 'Ropa', SW: 'Ropa', CT: 'Carteras', PF: 'Perfumes', MD: 'Medias'};
@@ -213,6 +213,8 @@ function sueldoAnalia(y, m) { return BASE.monto * Math.pow(1 + IPC, (y - BASE.y)
 
 // ---------- Cálculos ----------
 const totalVenta = v => v.items.reduce((s, i) => s + i.precio * i.cant, 0);
+// El artículo de un renglón de venta. Las ventas copiadas de las planillas viejas traen su costo y temporada (y a veces no tienen artículo).
+const artDe = i => { const a = S.arts[i.cod]; if (i.costo == null && a) return a; return Object.assign({nombre: i.desc || i.cod || '—', color: '', talle: '', rubro: '', temp: '', costo: 0}, a || {}, i.costo == null ? {} : {costo: Number(i.costo)}, i.temp == null ? {} : {temp: i.temp}); };
 function comision(v) { const t = totalVenta(v); return v.medio === 'tarjeta' ? t * (ARANCEL + (CF[v.cuotas] || 0)) : v.medio === 'mp' ? t * MPFEE : 0; }
 const esVentaReal = v => v.medio !== 'analia';
 function esperado(ventasDia, retirosDia, f) {
@@ -227,7 +229,7 @@ function analizar(desde, hasta, filtro) {
     const f = s2d(v.fecha); if (f < desde || f > hasta) continue;
     const tot = totalVenta(v), com = comision(v);
     for (const it of v.items) {
-      const a = S.arts[it.cod]; if (!a || !filtro(a)) continue;
+      const a = artDe(it); if (!a || !filtro(a)) continue;
       const bruto = it.precio * it.cant, neto = v.comp === 'I' ? bruto : bruto / 1.21;
       o.ventas += bruto; o.neto += neto; o.costo += a.costo * it.cant; o.comis += tot ? com * bruto / tot : 0;
       o.iibb += v.comp === 'I' ? 0 : neto * IIBB; o.unidades += it.cant;
@@ -238,7 +240,7 @@ function analizar(desde, hasta, filtro) {
 }
 function margenVenta(v) {
   let m = 0; const tot = totalVenta(v), com = comision(v);
-  for (const it of v.items) { const a = S.arts[it.cod]; const b = it.precio * it.cant, n = v.comp === 'I' ? b : b / 1.21; m += n - a.costo * it.cant - (tot ? com * b / tot : 0) - (v.comp === 'I' ? 0 : n * IIBB); }
+  for (const it of v.items) { const a = artDe(it); const b = it.precio * it.cant, n = v.comp === 'I' ? b : b / 1.21; m += n - a.costo * it.cant - (tot ? com * b / tot : 0) - (v.comp === 'I' ? 0 : n * IIBB); }
   return m;
 }
 function mesKey(y, m) { return y + '-' + String(m + 1).padStart(2, '0'); }
@@ -327,7 +329,7 @@ async function cargar() {
   const x = {v: 1, arts: {}, ventas: [], cierres: {}, retiros: [], usos: [], gastos: [], fijos: [], recibos: [], facturas: [], echeqs: [], ctas: {clientes: {}, empleada: [], analia: []}, banco: {}};
   arts.forEach(a => { x.arts[a.cod] = {cod: a.cod, grupo: a.grupo, rubro: a.rubro, nombre: a.nombre, color: a.color || '', talle: a.talle || '', temp: a.temp || '', precio: nn(a.precio), ef: nn(a.ef), stock: a.stock, lista: nn(a.lista), costo: nn(a.costo), costoEst: a.costo_est, base: a.base, compradas: a.compradas, ingreso: a.ingreso, foto: a.foto, obs: a.obs || [], hoja: a.hoja, sk: a.sk}; });
   x.anuladas = ventas.filter(v => v.anulada_en).map(v => ({id: v.id, nro: v.nro, fecha: v.fecha, hora: v.hora, vendio: v.vendio, items: v.items || [], en: v.anulada_en, por: v.anulada_por, motivo: v.anulada_motivo}));
-  x.ventas = ventas.filter(v => !v.anulada_en).map(v => ({id: v.id, fecha: v.fecha, hora: v.hora, items: (v.items || []).map(i => ({cod: i.cod, cant: Number(i.cant || 1), precio: Number(i.precio), lista: i.lista == null ? null : Number(i.lista), ef: i.ef == null ? null : Number(i.ef)})), medio: v.medio, cuotas: v.cuotas, comp: v.comp, nro: v.nro, vendio: v.vendio, cliente: v.cliente, motivo: v.motivo || '', tarjeta: v.tarjeta || '', cupon: v.cupon || '', en: v.creado_en || ''})).filter(v => v.items.every(i => x.arts[i.cod]));
+  x.ventas = ventas.filter(v => !v.anulada_en).map(v => ({id: v.id, fecha: v.fecha, hora: v.hora, items: (v.items || []).map(i => ({cod: i.cod, cant: Number(i.cant || 1), precio: Number(i.precio), lista: i.lista == null ? null : Number(i.lista), ef: i.ef == null ? null : Number(i.ef), desc: i.desc || '', costo: i.costo == null ? null : Number(i.costo), temp: i.temp == null ? null : i.temp})), medio: v.medio, cuotas: v.cuotas, comp: v.comp, nro: v.nro, vendio: v.vendio, cliente: v.cliente, motivo: v.motivo || '', tarjeta: v.tarjeta || '', cupon: v.cupon || '', en: v.creado_en || '', hist: !!v.hist})).filter(v => v.items.every(i => x.arts[i.cod] || i.desc));
   cierres.forEach(c => { x.cierres[c.fecha] = {posnet: nn(c.posnet), mp: nn(c.mp), efectivo: nn(c.efectivo), transf: nn(c.transf), estado: c.estado}; });
   cuentas.forEach(c => { const m = {id: c.id, fecha: c.fecha, detalle: c.detalle || '', cargo: nn(c.cargo), pago: nn(c.pago)}; if (c.tipo === 'cliente') (x.ctas.clientes[c.cliente] = x.ctas.clientes[c.cliente] || []).push(m); else x.ctas[c.tipo].push(m); });
   x.retiros = retiros.map(r => ({id: r.id, fecha: r.fecha, monto: nn(r.monto)}));
@@ -456,7 +458,7 @@ function vInicio() {
       <p class="small muted">Es plata tuya convertida en zapatos y ropa. Se muestra aparte para no confundirla con lo que ganás vendiendo.</p>
     </section>
     <section class="card"><h3>La última venta</h3>
-      ${uv ? `<p>${uv.items.map(i => esc(S.arts[i.cod].nombre)).join(', ')} · ${fmt(totalVenta(uv))}</p>
+      ${uv ? `<p>${uv.items.map(i => esc(i.desc || artDe(i).nombre)).join(', ')} · ${fmt(totalVenta(uv))}</p>
       <div class="note">${diasUv >= 0.95 ? `Esta venta pagó <b>${diasUv.toFixed(1).replace('.', ',')} días</b> más del local.` : diasUv > 0 ? `Esta venta pagó <b>${Math.round(diasUv * 24)} horas</b> más del local.` : 'Esta venta no cubrió su costo. Pasa a veces con el stock viejo.'}</div>` : '<p class="empty">Todavía no hay ventas.</p>'}
     </section>
   </div>`;
@@ -472,7 +474,7 @@ function vAnuladas() {
 }
 function tablaVentas(lista, conMargen, anular) {
   if (!lista.length) return '<p class="empty">Todavía no hay ventas hoy.</p>';
-  return `<div class="tablewrap"><table><thead><tr><th>Hora</th><th>Artículos</th><th>Cobro</th><th>Comprobante</th><th class="num">Total</th>${anular ? '<th></th>' : ''}</tr></thead><tbody>${lista.map(v => `<tr><td class="num">${v.hora}</td><td>${v.items.map(i => { const a = S.arts[i.cod]; return esc(a.nombre + ' ' + a.color + ' · ' + a.talle); }).join('<br>')}</td><td>${MEDIOS[v.medio]}${v.medio === 'tarjeta' ? ' · ' + v.cuotas + (v.cuotas === 1 ? ' pago' : ' cuotas') : ''}</td><td class="small">${esc(v.nro)}</td><td class="num">${fmt(totalVenta(v))}</td>${anular ? `<td>${anulando === v.id ? '' : `<button type="button" class="btn small" data-anular="${esc(v.id)}">Anular</button>`}</td>` : ''}</tr>${anular && anulando === v.id ? `<tr><td colspan="6"><div class="row"><input id="anular-motivo" type="text" autocomplete="off" placeholder="Por qué se anula, por ejemplo: me equivoqué de talle" style="flex:1;min-width:220px"><button type="button" class="btn primary" id="anular-ok">Anular ${esc(v.nro)}</button><button type="button" class="btn" id="anular-no">No</button></div><p class="small muted">El artículo vuelve al stock. La venta no se borra: queda en «Ventas anuladas» con quién, cuándo y por qué.${v.medio === 'cuenta' ? ' Al cliente se le acredita lo que se le había cargado.' : ''}</p></td></tr>` : ''}`).join('')}</tbody></table></div>`;
+  return `<div class="tablewrap"><table><thead><tr><th>Hora</th><th>Artículos</th><th>Cobro</th><th>Comprobante</th><th class="num">Total</th>${anular ? '<th></th>' : ''}</tr></thead><tbody>${lista.map(v => `<tr><td class="num">${v.hora}</td><td>${v.items.map(i => { const a = artDe(i); return esc(i.desc || (a.nombre + ' ' + a.color + ' · ' + a.talle)); }).join('<br>')}</td><td>${MEDIOS[v.medio]}${v.medio === 'tarjeta' ? ' · ' + v.cuotas + (v.cuotas === 1 ? ' pago' : ' cuotas') : ''}</td><td class="small">${esc(v.nro)}</td><td class="num">${fmt(totalVenta(v))}</td>${anular ? `<td>${anulando === v.id ? '' : `<button type="button" class="btn small" data-anular="${esc(v.id)}">Anular</button>`}</td>` : ''}</tr>${anular && anulando === v.id ? `<tr><td colspan="6"><div class="row"><input id="anular-motivo" type="text" autocomplete="off" placeholder="Por qué se anula, por ejemplo: me equivoqué de talle" style="flex:1;min-width:220px"><button type="button" class="btn primary" id="anular-ok">Anular ${esc(v.nro)}</button><button type="button" class="btn" id="anular-no">No</button></div><p class="small muted">El artículo vuelve al stock. La venta no se borra: queda en «Ventas anuladas» con quién, cuándo y por qué.${v.medio === 'cuenta' ? ' Al cliente se le acredita lo que se le había cargado.' : ''}</p></td></tr>` : ''}`).join('')}</tbody></table></div>`;
 }
 
 const reservadas = cod => (S.reservas || []).filter(r => r.cod === cod).length;
@@ -658,14 +660,14 @@ function formaPago(v) {
   if (v.medio === 'cuenta') return 'A cuenta · ' + (v.cliente || '');
   return MEDIOS[v.medio];
 }
-const artPlanilla = i => { const a = S.arts[i.cod]; return (a ? [a.nombre, a.color, a.talle].filter(Boolean).join(' - ') : i.cod) + (i.cant > 1 ? ' ×' + i.cant : ''); };
+const artPlanilla = i => { const a = S.arts[i.cod]; return (i.desc ? i.desc : a ? [a.nombre, a.color, a.talle].filter(Boolean).join(' - ') : i.cod) + (i.cant > 1 ? ' ×' + i.cant : ''); };
 // La planilla del día: ventas (menos lo que se llevan Analía o Lia) y lo cargado a mano, con el total que se va sumando.
 function renglonesCaja(f) {
   const r = [];
   for (const v of S.ventas) if (v.fecha === f && v.medio !== 'analia' && v.medio !== 'empleada') {
     const ds = descuentosDe(v), ref = ds.reduce((s, x) => s + x.r, 0), dto = ds.reduce((s, x) => s + x.d, 0);
     const nota = [v.nro, v.vendio, v.hora && v.hora !== '—' ? v.hora : ''].filter(Boolean).join(' · ') + (v.medio === 'cuenta' ? ' · se le cargaron ' + fmt(totalVenta(v)) + ' en su cuenta' : '') + (v.motivo ? ' · ' + v.motivo : '');
-    r.push({en: v.en || '', venta: v, forma: formaPago(v), art: v.items.map(artPlanilla).join(' / '), ent: v.medio === 'cuenta' ? 0 : totalVenta(v), sal: 0, promo: ref > 0 && dto >= 1 ? Math.round(dto / ref * 100) : 0, nota});
+    r.push({en: v.en || '', venta: v, forma: formaPago(v), art: v.items.map(artPlanilla).join(' / '), ent: v.medio === 'cuenta' ? 0 : Math.max(0, totalVenta(v)), sal: Math.max(0, -totalVenta(v)), promo: ref > 0 && dto >= 1 ? Math.round(dto / ref * 100) : 0, nota});
   }
   for (const m of (S.movsCaja || [])) if (m.fecha === f) {
     const [nom, sg] = TIPOS_MOV[m.tipo] || [m.tipo, 1];
@@ -680,7 +682,7 @@ function vCaja() {
   const e = esperado(ventasDia, retirosDia, f), c = S.cierres[f] || {}, yaRetiro = retirosDia.reduce((s, r) => s + r.monto, 0);
   const rs = renglonesCaja(f), totE = rs.reduce((s, x) => s + x.ent, 0), totS = rs.reduce((s, x) => s + x.sal, 0), saldo = totE - totS;
   const conMp = Math.abs(e.mp) >= 1 || (c.mp || 0) !== 0;
-  const renglon = x => { const v = x.venta; return `<tr><td>${esc(x.forma)}</td><td>${esc(x.art)}${x.nota ? `<div class="small muted">${esc(x.nota)}</div>` : ''}</td><td class="num">${x.ent ? fmt(x.ent) : ''}</td><td class="num">${x.sal ? fmt(x.sal) : ''}</td><td class="num">${x.promo ? x.promo + ' %' : ''}</td><td class="num">${fmt(x.tot)}</td>${admin ? `<td>${v && anulando !== v.id ? `<button type="button" class="btn small" data-anular="${esc(v.id)}">Anular</button>` : ''}</td>` : ''}</tr>${v && admin && anulando === v.id ? `<tr><td colspan="7"><div class="row"><input id="anular-motivo" type="text" autocomplete="off" placeholder="Por qué se anula, por ejemplo: me equivoqué de talle" style="flex:1;min-width:220px"><button type="button" class="btn primary" id="anular-ok">Anular ${esc(v.nro)}</button><button type="button" class="btn" id="anular-no">No</button></div><p class="small muted">El artículo vuelve al stock. La venta no se borra: queda en «Ventas anuladas» con quién, cuándo y por qué.${v.medio === 'cuenta' ? ' Al cliente se le acredita lo que se le había cargado.' : ''}</p></td></tr>` : ''}`; };
+  const renglon = x => { const v = x.venta; return `<tr><td>${esc(x.forma)}</td><td>${esc(x.art)}${x.nota ? `<div class="small muted">${esc(x.nota)}</div>` : ''}</td><td class="num">${x.ent ? fmt(x.ent) : ''}</td><td class="num">${x.sal ? fmt(x.sal) : ''}</td><td class="num">${x.promo ? x.promo + ' %' : ''}</td><td class="num">${fmt(x.tot)}</td>${admin ? `<td>${v && !v.hist && anulando !== v.id ? `<button type="button" class="btn small" data-anular="${esc(v.id)}">Anular</button>` : ''}</td>` : ''}</tr>${v && admin && anulando === v.id ? `<tr><td colspan="7"><div class="row"><input id="anular-motivo" type="text" autocomplete="off" placeholder="Por qué se anula, por ejemplo: me equivoqué de talle" style="flex:1;min-width:220px"><button type="button" class="btn primary" id="anular-ok">Anular ${esc(v.nro)}</button><button type="button" class="btn" id="anular-no">No</button></div><p class="small muted">El artículo vuelve al stock. La venta no se borra: queda en «Ventas anuladas» con quién, cuándo y por qué.${v.medio === 'cuenta' ? ' Al cliente se le acredita lo que se le había cargado.' : ''}</p></td></tr>` : ''}`; };
   const fila = (id, nombre, esp, info) => {
     const val = info === undefined || info === null || info === '' ? '' : Number(info);
     const dif = val === '' ? null : val - esp;
