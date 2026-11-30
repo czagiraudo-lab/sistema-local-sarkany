@@ -176,7 +176,7 @@ let BANCO = {banco: '', cuenta: '', desde: '', hasta: '', movs: []};
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const DIAS_PL = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados'];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-const MEDIOS = {tarjeta: 'Tarjeta', mp: 'Mercado Pago', efectivo: 'Efectivo', cuenta: 'A cuenta', analia: 'Retiro de Analía', empleada: 'Retiro de Lia'};
+const MEDIOS = {tarjeta: 'Tarjeta', mp: 'Mercado Pago', efectivo: 'Efectivo', transferencia: 'Transferencia', cuenta: 'A cuenta', analia: 'Retiro de Analía', empleada: 'Retiro de Lia'};
 
 // ---------- Utilidades ----------
 const $ = s => document.querySelector(s);
@@ -215,9 +215,10 @@ function sueldoAnalia(y, m) { return BASE.monto * Math.pow(1 + IPC, (y - BASE.y)
 const totalVenta = v => v.items.reduce((s, i) => s + i.precio * i.cant, 0);
 function comision(v) { const t = totalVenta(v); return v.medio === 'tarjeta' ? t * (ARANCEL + (CF[v.cuotas] || 0)) : v.medio === 'mp' ? t * MPFEE : 0; }
 const esVentaReal = v => v.medio !== 'analia';
-function esperado(ventasDia, retirosDia) {
-  const e = {tarjeta: 0, mp: 0, efectivo: FONDO, cuenta: 0};
-  for (const v of ventasDia) { if (v.medio === 'tarjeta') e.tarjeta += totalVenta(v); else if (v.medio === 'mp') e.mp += totalVenta(v); else if (v.medio === 'efectivo') e.efectivo += totalVenta(v); }
+function esperado(ventasDia, retirosDia, f) {
+  const e = {tarjeta: 0, mp: 0, efectivo: FONDO, transf: 0, cuenta: 0};
+  for (const v of ventasDia) { const t = totalVenta(v); if (v.medio === 'tarjeta') e.tarjeta += t; else if (v.medio === 'mp') e.mp += t; else if (v.medio === 'efectivo') e.efectivo += t; else if (v.medio === 'transferencia') e.transf += t; }
+  for (const m of (S.movsCaja || [])) if (m.fecha === f) { const sg = (TIPOS_MOV[m.tipo] || ['', 1])[1], k = m.medio === 'transferencia' ? 'transf' : m.medio; e[k] += sg * m.monto; }
   return e;
 }
 function analizar(desde, hasta, filtro) {
@@ -326,8 +327,8 @@ async function cargar() {
   const x = {v: 1, arts: {}, ventas: [], cierres: {}, retiros: [], usos: [], gastos: [], fijos: [], recibos: [], facturas: [], echeqs: [], ctas: {clientes: {}, empleada: [], analia: []}, banco: {}};
   arts.forEach(a => { x.arts[a.cod] = {cod: a.cod, grupo: a.grupo, rubro: a.rubro, nombre: a.nombre, color: a.color || '', talle: a.talle || '', temp: a.temp || '', precio: nn(a.precio), ef: nn(a.ef), stock: a.stock, lista: nn(a.lista), costo: nn(a.costo), costoEst: a.costo_est, base: a.base, compradas: a.compradas, ingreso: a.ingreso, foto: a.foto, obs: a.obs || [], hoja: a.hoja, sk: a.sk}; });
   x.anuladas = ventas.filter(v => v.anulada_en).map(v => ({id: v.id, nro: v.nro, fecha: v.fecha, hora: v.hora, vendio: v.vendio, items: v.items || [], en: v.anulada_en, por: v.anulada_por, motivo: v.anulada_motivo}));
-  x.ventas = ventas.filter(v => !v.anulada_en).map(v => ({id: v.id, fecha: v.fecha, hora: v.hora, items: (v.items || []).map(i => ({cod: i.cod, cant: Number(i.cant || 1), precio: Number(i.precio), lista: i.lista == null ? null : Number(i.lista), ef: i.ef == null ? null : Number(i.ef)})), medio: v.medio, cuotas: v.cuotas, comp: v.comp, nro: v.nro, vendio: v.vendio, cliente: v.cliente, motivo: v.motivo || ''})).filter(v => v.items.every(i => x.arts[i.cod]));
-  cierres.forEach(c => { x.cierres[c.fecha] = {posnet: nn(c.posnet), mp: nn(c.mp), efectivo: nn(c.efectivo), estado: c.estado}; });
+  x.ventas = ventas.filter(v => !v.anulada_en).map(v => ({id: v.id, fecha: v.fecha, hora: v.hora, items: (v.items || []).map(i => ({cod: i.cod, cant: Number(i.cant || 1), precio: Number(i.precio), lista: i.lista == null ? null : Number(i.lista), ef: i.ef == null ? null : Number(i.ef)})), medio: v.medio, cuotas: v.cuotas, comp: v.comp, nro: v.nro, vendio: v.vendio, cliente: v.cliente, motivo: v.motivo || '', tarjeta: v.tarjeta || '', cupon: v.cupon || '', en: v.creado_en || ''})).filter(v => v.items.every(i => x.arts[i.cod]));
+  cierres.forEach(c => { x.cierres[c.fecha] = {posnet: nn(c.posnet), mp: nn(c.mp), efectivo: nn(c.efectivo), transf: nn(c.transf), estado: c.estado}; });
   cuentas.forEach(c => { const m = {id: c.id, fecha: c.fecha, detalle: c.detalle || '', cargo: nn(c.cargo), pago: nn(c.pago)}; if (c.tipo === 'cliente') (x.ctas.clientes[c.cliente] = x.ctas.clientes[c.cliente] || []).push(m); else x.ctas[c.tipo].push(m); });
   x.retiros = retiros.map(r => ({id: r.id, fecha: r.fecha, monto: nn(r.monto)}));
   x.usos = usos.map(u => ({id: u.id, fecha: u.fecha, monto: nn(u.monto), destino: u.destino, detalle: u.detalle || ''}));
@@ -344,6 +345,7 @@ async function cargar() {
   movs.forEach(m => { if (m.clasif) x.banco[m.id] = m.clasif; });
   try { const w = await traerTodo('web_precios'); x.web = Object.fromEntries(w.map(r => [r.ref, {lista: nn(r.lista), precio: nn(r.precio), link: r.link, f: r.actualizado, t: r.tienda}])); } catch (e) { x.web = {}; }
   try { const pw = await traerTodo('web_promos'); x.promosWeb = Object.fromEntries(pw.filter(p => Date.now() - new Date(p.actualizado).getTime() < 3 * 864e5).map(p => [p.tienda, {cuotas: p.cuotas, tr: nn(p.transf_pct), texto: p.texto}])); } catch (e) { x.promosWeb = {}; }
+  try { const cm = await traerTodo('caja_movs', 'creado_en'); x.movsCaja = cm.map(m => ({id: m.id, fecha: m.fecha, hora: m.hora || '', tipo: m.tipo, medio: m.medio, detalle: m.detalle || '', cliente: m.cliente || '', monto: nn(m.monto), en: m.creado_en || ''})); } catch (e) { x.movsCaja = []; }
   WEBMEMO.clear();
   S = x;
 }
@@ -358,6 +360,8 @@ function textoError(e) {
   if (m.includes('YA_ANULADA')) return 'Esa venta ya estaba anulada.';
   if (m.includes('NO_SE_BORRA') || m.includes('NO_SE_MODIFICA')) return 'Las ventas no se borran ni se cambian: se anulan desde Caja.';
   if (m.includes('FALTA_MOTIVO')) return 'Cobraste menos que el precio: escribí el motivo del descuento.';
+  if (m.includes('FALTA_CLIENTE')) return 'Falta el nombre del cliente.';
+  if (m.includes('FALTA_DETALLE')) return 'Falta el detalle.';
   if (m.includes('SIN_STOCK')) return 'Ese artículo ya no tiene stock: alguien lo vendió recién.';
   if (/fetch|network|Failed/i.test(m)) return 'No hay conexión a internet.';
   if (/row-level security|permission/i.test(m)) return 'Tu usuario no tiene permiso para eso.';
@@ -387,7 +391,7 @@ async function subirCopia(file) {
   for (const [id, v] of marcas) { S.banco[id] = v; await grabar(db.from('banco_movs').update({clasif: v}).eq('id', id)); }
   render(); aviso(marcas.length ? 'Listo: se pasaron ' + marcas.length + ' transferencias marcadas.' : 'La copia no tenía transferencias marcadas.');
 }
-let carrito = [], pago = {medio: 'tarjeta', cuotas: 6, comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: ''}, ultimo = null;
+let carrito = [], pago = {medio: 'tarjeta', tarjeta: 'Visa', cuotas: 6, cupon: '', comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: ''}, ultimo = null;
 let ctaTab = 'clientes', ctaCliente = null, cajaFecha = d2s(HOY);
 
 const VISTAS = [
@@ -518,8 +522,10 @@ function renderCarrito() {
   const seg = (campo, ops) => `<div class="seg">${ops.map(([v, t]) => `<button type="button" data-pago="${campo}" data-val="${v}" aria-pressed="${String(pago[campo]) === String(v)}">${t}</button>`).join('')}</div>`;
   const listo = ventaLista(), hayDesc = carrito.some(enDescuento);
   box.innerHTML = `<h3>Venta</h3>${lineas}
-    <div class="field"><span class="label">Cómo paga</span>${seg('medio', [['tarjeta', 'Tarjeta'], ['mp', 'Mercado Pago'], ['efectivo', 'Efectivo'], ['cuenta', 'A cuenta']])}</div>
-    ${pago.medio === 'tarjeta' ? `<div class="field"><span class="label">Cuotas</span>${seg('cuotas', [[1, '1 pago'], [3, '3'], [6, '6'], [12, '12'], [18, '18']])}</div>` : ''}
+    <div class="field"><span class="label">Cómo paga</span>${seg('medio', [['tarjeta', 'Tarjeta'], ['transferencia', 'Transferencia'], ['efectivo', 'Efectivo'], ['mp', 'Mercado Pago'], ['cuenta', 'A cuenta']])}</div>
+    ${pago.medio === 'tarjeta' ? `<div class="field"><span class="label">Tarjeta</span>${seg('tarjeta', [['Visa', 'Visa'], ['Master', 'Master'], ['Naranja', 'Naranja'], ['Naranja Z', 'Naranja Z'], ['Otra', 'Otra']])}</div>
+    ${pago.tarjeta === 'Naranja Z' ? '' : `<div class="field"><span class="label">Cuotas</span>${seg('cuotas', [[1, '1 pago'], [3, '3'], [6, '6'], [9, '9'], [12, '12'], [18, '18']])}</div>`}
+    <div class="field" style="max-width:260px"><label for="cupon">N° de cupón</label><input id="cupon" type="text" autocomplete="off" value="${esc(pago.cupon)}" placeholder="Por ejemplo 175/1823"></div>` : ''}
     ${pago.medio === 'cuenta' ? `<div class="field"><label for="cliente">Cliente</label><input id="cliente" type="text" list="clientes-lista" value="${esc(pago.cliente)}" placeholder="Nombre y apellido"><datalist id="clientes-lista">${Object.keys(S.ctas.clientes).map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>` : ''}
     <div class="field"><span class="label">Día de la venta</span>${seg('dia', [['hoy', 'Hoy'], ['ayer', 'Ayer']])}</div>
     <div class="field"><span class="label">Comprobante</span>${seg('comp', [['B', 'Factura B'], ['A', 'Factura A'], ['I', 'Movimiento interno']])}</div>
@@ -553,13 +559,14 @@ async function confirmarVenta() {
   const items = carrito.map(c => ({cod: c.cod, cant: 1, precio: Math.round(Number(c.precio)), lista: S.arts[c.cod].precio, ef: S.arts[c.cod].ef}));
   const comp = pago.comp, ahora = new Date();
   const v = {id: (crypto.randomUUID ? crypto.randomUUID() : 'v' + Date.now()), fecha: pago.dia === 'ayer' ? d2s(addDays(HOY, -1)) : d2s(HOY), hora: pago.dia === 'ayer' ? '—' : String(ahora.getHours()).padStart(2, '0') + ':' + String(ahora.getMinutes()).padStart(2, '0'), items, medio: pago.medio, cuotas: pago.medio === 'tarjeta' ? Number(pago.cuotas) : 1, comp, vendio: PERFIL.nombre};
+  if (pago.medio === 'tarjeta') { v.tarjeta = pago.tarjeta; if (pago.cupon.trim()) v.cupon = pago.cupon.trim(); if (pago.tarjeta === 'Naranja Z') v.cuotas = 1; }
   if (pago.medio === 'cuenta') v.cliente = pago.cliente.trim();
   if (comp === 'A') v.cuit = pago.cuit.trim();
   if (carrito.some(enDescuento) && pago.motivo.trim()) v.motivo = pago.motivo.trim();
   const b = $('#confirmar'); if (b) { b.disabled = true; b.textContent = 'Guardando…'; }
   let fila;
   try { fila = await grabar(db.from('ventas').insert(v).select('nro').single()); } catch (e) { vendiendo = false; return; }
-  v.nro = fila.nro;
+  v.nro = fila.nro; v.en = new Date().toISOString();
   items.forEach(i => S.arts[i.cod].stock--);
   S.ventas.push(v);
   if (v.cliente) {
@@ -575,39 +582,114 @@ async function confirmarVenta() {
     extra = `<div class="note">${dd >= 0.95 ? `Esta venta pagó <b>${dd.toFixed(1).replace('.', ',')} días</b> más del local.` : dd > 0 ? `Esta venta pagó <b>${Math.round(dd * 24)} horas</b> más del local.` : 'Esta venta no llegó a cubrir su costo.'}${faltaParaResultado().length ? '' : ` Ahora el local está pagado hasta el <b>${fechaLarga(e.pagadoHasta)}</b>.`}</div>`;
   }
   ultimo = `<h3>Venta registrada</h3><p>${esc(v.nro)}${v.fecha !== d2s(HOY) ? ' · del ' + fechaCorta(v.fecha) : ''}</p><p class="num">${fmt(totalVenta(v))} · ${MEDIOS[v.medio]}${v.medio === 'tarjeta' ? ' en ' + v.cuotas + (v.cuotas === 1 ? ' pago' : ' cuotas') : ''}</p>${fac}${extra}<p class="small muted">Si te equivocaste, ${ROL === 'analia' ? 'la podés anular desde Caja' : 'avisale a Analía para que la anule'}.</p><div><button type="button" class="btn primary" id="otra">Hacer otra venta</button></div>`;
-  carrito = []; pago = {medio: 'tarjeta', cuotas: 6, comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: ''};
+  carrito = []; pago = {medio: 'tarjeta', tarjeta: 'Visa', cuotas: 6, cupon: '', comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: ''};
   renderCarrito(); renderResultados();
 }
 
+// Renglones que no son ventas: [nombre, +1 entra / -1 sale]
+const TIPOS_MOV = {sena: ['Seña o entrega de un cliente', 1], ingreso: ['Otro ingreso', 1], gasto: ['Gasto pagado con la caja', -1], devolucion: ['Devolución a un cliente', -1], salida: ['Otra salida', -1]};
+const MEDIOS_MOV = {efectivo: 'Efectivo', transferencia: 'Transferencia', tarjeta: 'Tarjeta', mp: 'Mercado Pago'};
+const AYUDA_MOV = {
+  sena: ['Por ejemplo: seña SARIE MR 38', 'Queda como pago a cuenta del cliente. Cuando se lleve el artículo, vendelo «A cuenta» a su nombre en Vender y se descuenta de lo que dejó.'],
+  ingreso: ['Por ejemplo: diferencia por cambio APPA NG 36', 'Sólo queda en la planilla.'],
+  gasto: ['Por ejemplo: bolsas de papel', 'Se suma solo a Gastos.'],
+  devolucion: ['Por ejemplo: diferencia por cambio', 'Se descuenta de lo que el cliente tiene a favor en su cuenta.'],
+  salida: ['Qué salió de la caja', 'Sólo queda en la planilla.']};
+let movForm = {tipo: 'sena', medio: 'efectivo', cliente: '', detalle: '', monto: ''};
+function formaPago(v) {
+  if (v.medio === 'tarjeta') return (v.tarjeta || 'Tarjeta') + (v.tarjeta === 'Naranja Z' ? '' : ' ' + v.cuotas) + (v.cupon ? ' · N° ' + v.cupon : '');
+  if (v.medio === 'cuenta') return 'A cuenta · ' + (v.cliente || '');
+  return MEDIOS[v.medio];
+}
+const artPlanilla = i => { const a = S.arts[i.cod]; return (a ? [a.nombre, a.color, a.talle].filter(Boolean).join(' - ') : i.cod) + (i.cant > 1 ? ' ×' + i.cant : ''); };
+// La planilla del día: ventas (menos lo que se llevan Analía o Lia) y lo cargado a mano, con el total que se va sumando.
+function renglonesCaja(f) {
+  const r = [];
+  for (const v of S.ventas) if (v.fecha === f && v.medio !== 'analia' && v.medio !== 'empleada') {
+    const ds = descuentosDe(v), ref = ds.reduce((s, x) => s + x.r, 0), dto = ds.reduce((s, x) => s + x.d, 0);
+    const nota = [v.nro, v.vendio, v.hora && v.hora !== '—' ? v.hora : ''].filter(Boolean).join(' · ') + (v.medio === 'cuenta' ? ' · se le cargaron ' + fmt(totalVenta(v)) + ' en su cuenta' : '') + (v.motivo ? ' · ' + v.motivo : '');
+    r.push({en: v.en || '', venta: v, forma: formaPago(v), art: v.items.map(artPlanilla).join(' / '), ent: v.medio === 'cuenta' ? 0 : totalVenta(v), sal: 0, promo: ref > 0 && dto >= 1 ? Math.round(dto / ref * 100) : 0, nota});
+  }
+  for (const m of (S.movsCaja || [])) if (m.fecha === f) {
+    const [nom, sg] = TIPOS_MOV[m.tipo] || [m.tipo, 1];
+    r.push({en: m.en || '', forma: MEDIOS_MOV[m.medio] || m.medio, art: m.detalle, ent: sg > 0 ? m.monto : 0, sal: sg < 0 ? m.monto : 0, promo: 0, nota: [nom, m.cliente, m.hora].filter(Boolean).join(' · ')});
+  }
+  r.sort((a, b) => a.en < b.en ? -1 : a.en > b.en ? 1 : 0);
+  let t = 0; r.forEach(x => { t += x.ent - x.sal; x.tot = t; });
+  return r;
+}
 function vCaja() {
-  const f = cajaFecha, ventasDia = S.ventas.filter(v => v.fecha === f), retirosDia = S.retiros.filter(r => r.fecha === f);
-  const e = esperado(ventasDia, retirosDia), c = S.cierres[f] || {}, yaRetiro = retirosDia.reduce((s, r) => s + r.monto, 0);
+  const f = cajaFecha, admin = ROL === 'analia', ventasDia = S.ventas.filter(v => v.fecha === f), retirosDia = S.retiros.filter(r => r.fecha === f);
+  const e = esperado(ventasDia, retirosDia, f), c = S.cierres[f] || {}, yaRetiro = retirosDia.reduce((s, r) => s + r.monto, 0);
+  const rs = renglonesCaja(f), totE = rs.reduce((s, x) => s + x.ent, 0), totS = rs.reduce((s, x) => s + x.sal, 0), saldo = totE - totS;
+  const conMp = Math.abs(e.mp) >= 1 || (c.mp || 0) !== 0;
+  const renglon = x => { const v = x.venta; return `<tr><td>${esc(x.forma)}</td><td>${esc(x.art)}${x.nota ? `<div class="small muted">${esc(x.nota)}</div>` : ''}</td><td class="num">${x.ent ? fmt(x.ent) : ''}</td><td class="num">${x.sal ? fmt(x.sal) : ''}</td><td class="num">${x.promo ? x.promo + ' %' : ''}</td><td class="num">${fmt(x.tot)}</td>${admin ? `<td>${v && anulando !== v.id ? `<button type="button" class="btn small" data-anular="${esc(v.id)}">Anular</button>` : ''}</td>` : ''}</tr>${v && admin && anulando === v.id ? `<tr><td colspan="7"><div class="row"><input id="anular-motivo" type="text" autocomplete="off" placeholder="Por qué se anula, por ejemplo: me equivoqué de talle" style="flex:1;min-width:220px"><button type="button" class="btn primary" id="anular-ok">Anular ${esc(v.nro)}</button><button type="button" class="btn" id="anular-no">No</button></div><p class="small muted">El artículo vuelve al stock. La venta no se borra: queda en «Ventas anuladas» con quién, cuándo y por qué.${v.medio === 'cuenta' ? ' Al cliente se le acredita lo que se le había cargado.' : ''}</p></td></tr>` : ''}`; };
   const fila = (id, nombre, esp, info) => {
-    const val = info === undefined || info === '' ? '' : Number(info);
+    const val = info === undefined || info === null || info === '' ? '' : Number(info);
     const dif = val === '' ? null : val - esp;
     return `<tr><td>${nombre}</td><td class="num">${fmt(esp)}</td><td><input id="${id}" type="text" inputmode="decimal" autocomplete="off" data-monto value="${val === '' ? '' : fmtIn(val)}" placeholder="Cargar" style="max-width:150px"></td><td class="num">${dif === null ? '<span class="muted">—</span>' : Math.abs(dif) < 1 ? '<span class="pill">Coincide</span>' : `<span class="pill bad">${dif > 0 ? 'Sobran' : 'Faltan'} ${fmt(Math.abs(dif))}</span>`}</td></tr>`;
   };
+  const cargado = [c.efectivo, c.posnet, c.transf].every(x => x != null) && (!conMp || c.mp != null);
+  const arqueo = cargado ? (c.efectivo - FONDO) + (c.posnet || 0) + (c.transf || 0) + (c.mp || 0) : null, resultado = cargado ? saldo - arqueo : null;
+  const conCli = movForm.tipo === 'sena' || movForm.tipo === 'devolucion', [phDet, ayudaMov] = AYUDA_MOV[movForm.tipo];
   const hist = Object.entries(S.cierres).sort((a, b) => b[0] < a[0] ? -1 : 1).slice(0, 8);
-  const dif = S.cierres[f] && S.cierres[f].estado === 'dif';
-  return `<section class="card"><div class="spread"><h2>Cierre de caja</h2>
-      <div class="field" style="max-width:190px"><label for="caja-fecha">Día</label><input id="caja-fecha" type="date" max="${d2s(HOY)}" value="${f}"></div></div>
-    <p class="small muted">El sistema calcula lo que tendría que haber según las ventas cargadas. Vos cargás lo que dice el cierre del posnet, Mercado Pago y el efectivo que contás. En la caja quedan siempre ${fmt(FONDO)} de cambio.</p>
-    <div class="tablewrap"><table><thead><tr><th>Medio</th><th class="num">Según ventas</th><th>Lo que contás o dice el cierre</th><th class="num">Diferencia</th></tr></thead><tbody>
-      ${fila('c-posnet', 'Tarjeta, cierre Payway', e.tarjeta, c.posnet)}
-      ${fila('c-mp', 'Mercado Pago', e.mp, c.mp)}
-      ${fila('c-efectivo', `Efectivo contado, con ${fmt(FONDO)} de cambio`, e.efectivo, c.efectivo)}
+  return `<section class="card"><div class="spread"><h2>Planilla de caja diaria</h2>
+      <div class="field" style="max-width:190px"><label for="caja-fecha">Fecha</label><input id="caja-fecha" type="date" max="${d2s(HOY)}" value="${f}"></div></div>
+    <p class="small muted">Las ventas aparecen solas cuando se cargan en Vender. Acá abajo cargás sólo lo que no es una venta. Lo más nuevo, arriba.</p>
+    ${rs.length ? `<div class="tablewrap"><table><thead><tr><th>Forma de pago</th><th>Artículo</th><th class="num">Entrada</th><th class="num">Salida</th><th class="num">Promo</th><th class="num">Total</th>${admin ? '<th></th>' : ''}</tr></thead><tbody>
+      ${rs.slice().reverse().map(renglon).join('')}
+    </tbody></table></div>` : '<p class="empty">Todavía no hay nada cargado este día.</p>'}
+    <h3>Cargar algo que no es una venta</h3>
+    <div class="fields" style="align-items:end">
+      <div class="field"><label for="mov-tipo">Qué es</label><select id="mov-tipo">${Object.entries(TIPOS_MOV).map(([k, [t, sg]]) => `<option value="${k}" ${movForm.tipo === k ? 'selected' : ''}>${t} (${sg > 0 ? 'entra' : 'sale'})</option>`).join('')}</select></div>
+      <div class="field"><label for="mov-medio">Forma de pago</label><select id="mov-medio">${Object.entries(MEDIOS_MOV).map(([k, t]) => `<option value="${k}" ${movForm.medio === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+      ${conCli ? `<div class="field"><label for="mov-cliente">Cliente</label><input id="mov-cliente" type="text" list="mov-clientes" autocomplete="off" value="${esc(movForm.cliente)}" placeholder="Nombre y apellido"><datalist id="mov-clientes">${Object.keys(S.ctas.clientes).map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>` : ''}
+      <div class="field"><label for="mov-detalle">Detalle</label><input id="mov-detalle" type="text" autocomplete="off" value="${esc(movForm.detalle)}" placeholder="${esc(phDet)}"></div>
+      <div class="field"><label for="mov-monto">Monto</label><input id="mov-monto" type="text" inputmode="decimal" autocomplete="off" data-monto value="${esc(movForm.monto)}"></div>
+      <div class="field"><button type="button" class="btn primary" id="mov-agregar">Agregar a la planilla</button></div>
+    </div>
+    <p class="small muted">${ayudaMov}</p>
+  </section>
+  <section class="card"><h3>Cierre del día</h3>
+    <div class="grid2">
+      <div class="tablewrap"><table><tbody>
+        <tr><td>Total entradas</td><td class="num">${fmt(totE)}</td></tr>
+        <tr><td>Total salidas</td><td class="num">${fmt(totS)}</td></tr>
+        <tr class="total"><td>Saldo de caja</td><td class="num">${fmt(saldo)}</td></tr>
+      </tbody></table></div>
+      <div><div class="label">Resultado de caja · tiene que dar cero</div>
+        <div class="big num">${resultado === null ? '<span class="muted">—</span>' : fmt(resultado)} ${resultado === null ? '' : Math.abs(resultado) < 1 ? '<span class="pill">Coincide</span>' : `<span class="pill bad">${resultado > 0 ? 'Falta plata' : 'Sobra plata'}</span>`}</div>
+        <p class="small muted">${resultado === null ? 'Cargá abajo lo que contás y lo que dicen los cierres.' : 'Saldo de caja menos lo que contaste y dicen los cierres.'}</p></div>
+    </div>
+    <p class="small muted">Cargá lo que contás y lo que dicen los cierres. En la caja quedan siempre ${fmt(FONDO)} de cambio: contalos junto con el efectivo.</p>
+    <div class="tablewrap"><table><thead><tr><th>Arqueo</th><th class="num">Según la planilla</th><th>Lo que contás o dice el cierre</th><th class="num">Diferencia</th></tr></thead><tbody>
+      ${fila('c-efectivo', `Efectivo <span class="small muted">(contado, con los ${fmt(FONDO)} de cambio)</span>`, e.efectivo, c.efectivo)}
+      ${fila('c-posnet', 'Cupones <span class="small muted">(cierre del posnet)</span>', e.tarjeta, c.posnet)}
+      ${fila('c-transf', 'Transferencias <span class="small muted">(lo que entró al banco)</span>', e.transf, c.transf)}
+      ${conMp ? fila('c-mp', 'Mercado Pago', e.mp, c.mp) : ''}
     </tbody></table></div>
     ${c.estado === 'dif' && c.posnet != null && Math.abs(c.posnet - e.tarjeta) >= 1 ? `<div class="note bad">El cierre del posnet tiene ${fmt(Math.abs(c.posnet - e.tarjeta))} ${c.posnet > e.tarjeta ? 'más' : 'menos'} que las ventas con tarjeta cargadas. ${c.posnet > e.tarjeta ? 'Seguramente falta registrar una venta.' : 'Revisá si alguna venta se cargó como tarjeta por error.'}</div>` : ''}
-    <div class="row"><button type="button" class="btn primary" id="cerrar-caja">Cerrar caja</button>${c.estado ? `<span class="pill ${c.estado === 'ok' ? '' : 'bad'}">${c.estado === 'ok' ? 'Caja cerrada sin diferencias' : 'Cerrada con diferencia'}</span>` : ''}</div>
+    <div class="row"><button type="button" class="btn primary" id="cerrar-caja">Cerrar la planilla del día</button>${c.estado ? `<span class="pill ${c.estado === 'ok' ? '' : 'bad'}">${c.estado === 'ok' ? 'Caja cerrada sin diferencias' : 'Cerrada con diferencia'}</span>` : ''}</div>
     ${yaRetiro ? `<div class="note">Analía retiró ${fmt(yaRetiro)} y quedaron ${fmt(FONDO)} de cambio para el día siguiente. Lo retirado sigue siendo plata del local: pasa al efectivo guardado.</div>`
-      : ROL === 'analia' && c.estado && c.efectivo > FONDO ? `<div class="row"><button type="button" class="btn" id="retiro">Retirar ${fmt(c.efectivo - FONDO)} y dejar ${fmt(FONDO)}</button><span class="small muted">Pasa al efectivo guardado del local.</span></div>` : ''}
+      : admin && c.estado && c.efectivo > FONDO ? `<div class="row"><button type="button" class="btn" id="retiro">Retirar ${fmt(c.efectivo - FONDO)} y dejar ${fmt(FONDO)}</button><span class="small muted">Pasa al efectivo guardado del local.</span></div>` : ''}
   </section>
-  ${ROL === 'analia' ? vGuardado() : ''}
-  <section class="card"><h3>Ventas de ese día</h3>${tablaVentas(ventasDia.filter(esVentaReal), false, ROL === 'analia')}</section>
-  ${ROL === 'analia' ? vDescuentos() + vAnuladas() : ''}
-  <section class="card"><h3>Últimos cierres</h3><div class="tablewrap"><table><thead><tr><th>Día</th><th class="num">Tarjeta</th><th class="num">Mercado Pago</th><th class="num">Efectivo contado</th><th class="num">Retirado</th><th>Estado</th></tr></thead><tbody>
-    ${hist.map(([d, x]) => `<tr><td>${DIAS[s2d(d).getDay()]} ${fechaCorta(d)}</td><td class="num">${fmt(x.posnet || 0)}</td><td class="num">${fmt(x.mp || 0)}</td><td class="num">${fmt(x.efectivo || 0)}</td><td class="num">${fmt(S.retiros.filter(r => r.fecha === d).reduce((s, r) => s + r.monto, 0))}</td><td><span class="pill ${x.estado === 'ok' ? '' : 'bad'}">${x.estado === 'ok' ? 'Sin diferencias' : 'Con diferencia'}</span></td></tr>`).join('')}
+  ${admin ? vGuardado() : ''}
+  ${admin ? vDescuentos() + vAnuladas() : ''}
+  <section class="card"><h3>Últimos cierres</h3><div class="tablewrap"><table><thead><tr><th>Día</th><th class="num">Cupones</th><th class="num">Transferencias</th><th class="num">Mercado Pago</th><th class="num">Efectivo contado</th><th class="num">Retirado</th><th>Estado</th></tr></thead><tbody>
+    ${hist.map(([d, x]) => `<tr><td>${DIAS[s2d(d).getDay()]} ${fechaCorta(d)}</td><td class="num">${fmt(x.posnet || 0)}</td><td class="num">${fmt(x.transf || 0)}</td><td class="num">${fmt(x.mp || 0)}</td><td class="num">${fmt(x.efectivo || 0)}</td><td class="num">${fmt(S.retiros.filter(r => r.fecha === d).reduce((s, r) => s + r.monto, 0))}</td><td><span class="pill ${x.estado === 'ok' ? '' : 'bad'}">${x.estado === 'ok' ? 'Sin diferencias' : x.estado ? 'Con diferencia' : 'Sin terminar'}</span></td></tr>`).join('')}
   </tbody></table></div></section>`;
+}
+async function agregarMov() {
+  const m = num(movForm.monto), det = movForm.detalle.trim(), cli = movForm.cliente.trim(), conCli = movForm.tipo === 'sena' || movForm.tipo === 'devolucion';
+  if (!det) { aviso('Escribí el detalle.', true); const i = $('#mov-detalle'); if (i) i.focus(); return; }
+  if (conCli && !cli) { aviso('Poné el nombre del cliente.', true); const i = $('#mov-cliente'); if (i) i.focus(); return; }
+  if (!(m > 0)) { aviso('Poné el monto.', true); const i = $('#mov-monto'); if (i) i.focus(); return; }
+  const ahora = new Date(), b = $('#mov-agregar'); if (b) b.disabled = true;
+  const fila = {fecha: cajaFecha, hora: cajaFecha === d2s(HOY) ? String(ahora.getHours()).padStart(2, '0') + ':' + String(ahora.getMinutes()).padStart(2, '0') : '', tipo: movForm.tipo, medio: movForm.medio, detalle: det, cliente: conCli ? cli : null, monto: m};
+  try { await grabar(db.from('caja_movs').insert(fila)); } catch (e) { return; }
+  movForm = {tipo: movForm.tipo, medio: movForm.medio, cliente: '', detalle: '', monto: ''};
+  if (document.activeElement) document.activeElement.blur();
+  await recargar(); aviso('Agregado a la planilla.');
 }
 const DESTINOS = {banco: 'Depositar en el Galicia', fijo: 'Pagar alquiler u otro gasto fijo', gasto: 'Pagar otro gasto', sueldo: 'Retira Analía (a cuenta de su sueldo)', retiro: 'Retira Analía (aparte del sueldo)', otro: 'Otro'};
 function saldoGuardado() { return S.retiros.reduce((s, r) => s + r.monto, 0) - (S.usos || []).reduce((s, u) => s + u.monto, 0); }
@@ -630,11 +712,11 @@ function vGuardado() {
     </tbody></table></div></section>`;
 }
 function cerrarCaja() {
-  const f = cajaFecha, ventasDia = S.ventas.filter(v => v.fecha === f), e = esperado(ventasDia, S.retiros.filter(r => r.fecha === f));
-  const val = id => { const x = num($('#' + id).value); return isNaN(x) ? null : x; };
-  const c = {posnet: val('c-posnet'), mp: val('c-mp'), efectivo: val('c-efectivo')};
-  if (c.posnet === null || c.mp === null || c.efectivo === null) { c.estado = null; S.cierres[f] = c; render(); grabar(db.from('cierres').upsert({fecha: f, ...c})).catch(() => {}); return; }
-  c.estado = Math.abs(c.posnet - e.tarjeta) < 1 && Math.abs(c.mp - e.mp) < 1 && Math.abs(c.efectivo - e.efectivo) < 1 ? 'ok' : 'dif';
+  const f = cajaFecha, e = esperado(S.ventas.filter(v => v.fecha === f), [], f);
+  const val = (id, esp) => { const i = $('#' + id); if (!i) return 0; const x = num(i.value); return isNaN(x) ? (Math.abs(esp) < 1 && id !== 'c-efectivo' ? 0 : null) : x; };
+  const c = {posnet: val('c-posnet', e.tarjeta), mp: val('c-mp', e.mp), efectivo: val('c-efectivo', e.efectivo), transf: val('c-transf', e.transf)};
+  if (c.posnet === null || c.mp === null || c.efectivo === null || c.transf === null) { c.estado = null; S.cierres[f] = c; render(); grabar(db.from('cierres').upsert({fecha: f, ...c})).catch(() => {}); aviso('Guardado. Falta cargar algún monto para cerrar.'); return; }
+  c.estado = Math.abs(c.posnet - e.tarjeta) < 1 && Math.abs(c.mp - e.mp) < 1 && Math.abs(c.efectivo - e.efectivo) < 1 && Math.abs(c.transf - e.transf) < 1 ? 'ok' : 'dif';
   S.cierres[f] = c; render(); grabar(db.from('cierres').upsert({fecha: f, ...c})).then(() => aviso('Caja guardada.')).catch(() => {});
 }
 
@@ -1023,7 +1105,7 @@ async function retiroMerca(quien, cod, precio) {
   const a = S.arts[cod]; if (!a || a.stock <= 0 || !(precio > 0)) return;
   const v = {id: (crypto.randomUUID ? crypto.randomUUID() : 'r' + Date.now()), fecha: d2s(HOY), hora: '—', items: [{cod, cant: 1, precio}], medio: quien, cuotas: 1, comp: 'I', vendio: PERFIL.nombre};
   let fila; try { fila = await grabar(db.from('ventas').insert(v).select('nro').single()); } catch (e) { return; }
-  v.nro = fila.nro; a.stock--; S.ventas.push(v);
+  v.nro = fila.nro; v.en = new Date().toISOString(); a.stock--; S.ventas.push(v);
   const m = {fecha: v.fecha, detalle: a.nombre + ' ' + a.color + ' talle ' + a.talle + (quien === 'analia' ? ' (al costo)' : ''), cargo: precio, pago: 0};
   S.ctas[quien].push(m); render();
   try { const r = await grabar(db.from('cuentas').insert({tipo: quien, ...m}).select('id').single()); m.id = r.id; aviso('Anotado.'); } catch (e) {}
@@ -1114,9 +1196,10 @@ document.addEventListener('click', ev => {
     const prev = pago.motivo.trim(); if (!prev) pago.motivo = m; else if (/^Promo web/.test(prev) && !prev.split(' + ').includes(m)) pago.motivo = prev + ' + ' + m;
     renderCarrito(); return;
   }
-  if (t.id === 'cancelar-venta') { carrito = []; pago = {medio: 'tarjeta', cuotas: 6, comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: ''}; renderCarrito(); renderResultados(); return; }
+  if (t.id === 'cancelar-venta') { carrito = []; pago = {medio: 'tarjeta', tarjeta: 'Visa', cuotas: 6, cupon: '', comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: ''}; renderCarrito(); renderResultados(); return; }
   if (t.id === 'confirmar') { confirmarVenta(); return; }
   if (t.id === 'otra') { ultimo = null; renderCarrito(); const b = $('#buscar'); if (b) { b.value = ''; b.focus(); } renderResultados(); return; }
+  if (t.id === 'mov-agregar') { agregarMov(); return; }
   if (t.id === 'cerrar-caja') { cerrarCaja(); return; }
   if (t.id === 'retiro') { const c = S.cierres[cajaFecha], m = c ? c.efectivo - FONDO : 0; if (m > 0) agregarFila('retiros', S.retiros, {fecha: cajaFecha, monto: m}); return; }
   if (t.id === 'guardar-fijos') { document.querySelectorAll('[data-fijo]').forEach(i => S.fijos[Number(i.dataset.fijo)].monto = num(i.value) || 0); document.querySelectorAll('[data-fijo-desde]').forEach(i => S.fijos[Number(i.dataset.fijoDesde)].desde = i.value || null); grabar(db.from('fijos').upsert(S.fijos.map((f, i) => ({id: f.id, concepto: f.concepto, monto: f.monto, cada: f.cada || 'mes', desde: f.desde || null, hasta: f.hasta || null, orden: i})))).then(() => { const o = $('#fijos-ok'); if (o) o.textContent = 'Guardado'; }).catch(() => {}); return; }
@@ -1172,6 +1255,10 @@ document.addEventListener('input', ev => {
   if (t.dataset.precio !== undefined) { carrito[Number(t.dataset.precio)].precio = isNaN(num(t.value)) ? '' : num(t.value); const b = $('#confirmar'); if (b) b.disabled = !ventaLista(); return; }
   if (t.id === 'motivo') { pago.motivo = t.value; const b = $('#confirmar'); if (b) b.disabled = !ventaLista(); return; }
   if (t.id === 'cuit') { pago.cuit = t.value; const b = $('#confirmar'); if (b) b.disabled = !ventaLista(); return; }
+  if (t.id === 'cupon') { pago.cupon = t.value; return; }
+  if (t.id === 'mov-detalle') { movForm.detalle = t.value; return; }
+  if (t.id === 'mov-cliente') { movForm.cliente = t.value; return; }
+  if (t.id === 'mov-monto') { movForm.monto = t.value; return; }
   if (t.id === 'cliente') { pago.cliente = t.value; const b = $('#confirmar'); if (b) b.disabled = !ventaLista(); return; }
   if (t.id === 'st-q') { stockFiltro.q = t.value; renderStock(); return; }
 });
@@ -1180,6 +1267,8 @@ document.addEventListener('change', ev => {
   if (t.dataset.precio !== undefined) { renderCarrito(); return; }
   if (t.id === 'st-rubro') { stockFiltro.rubro = t.value; renderStock(); return; }
   if (t.id === 'st-temp') { stockFiltro.temp = t.value; renderStock(); return; }
+  if (t.id === 'mov-tipo') { movForm.tipo = t.value; render(); return; }
+  if (t.id === 'mov-medio') { movForm.medio = t.value; return; }
   if (t.id === 'caja-fecha' && t.value) { cajaFecha = t.value; render(); return; }
 });
 function sumarArchivos(files) {
