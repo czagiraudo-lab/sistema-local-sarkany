@@ -243,12 +243,21 @@ function margenVenta(v) {
 function mesKey(y, m) { return y + '-' + String(m + 1).padStart(2, '0'); }
 function costoLia(y, m) {
   const r = (S.recibos || []).find(x => x.mes === mesKey(y, m));
-  return r ? {monto: r.sueldo + r.cargas - (r.sac || 0), real: true, r} : {monto: Number(S.empleadaCosto || 0), real: false};
+  return r ? {monto: r.sueldo + r.cargas - (r.sac || 0) * (1 + TASA_SAC), real: true, r} : {monto: Number(S.empleadaCosto || 0), real: false};
+}
+const TASA_SAC = 0.2896;
+// Aguinaldo que se guarda cada mes: 1/12 de lo remunerativo más sus contribuciones. Sin recibo, la proporción del último recibo.
+function sacLia(y, m) {
+  const c = costoLia(y, m);
+  if (c.r && c.r.remun > 0) return c.r.remun / 12 * (1 + TASA_SAC);
+  const ref = (S.recibos || []).filter(x => x.remun > 0).sort((a, b) => a.mes < b.mes ? 1 : -1)[0];
+  if (ref) { const cr = ref.sueldo + ref.cargas - (ref.sac || 0) * (1 + TASA_SAC); if (cr > 0) return c.monto * (ref.remun / 12 * (1 + TASA_SAC)) / cr; }
+  return c.monto / 12;
 }
 let archivosRecibo = [];
 function gastoMes(y, m) {
   const fijos = S.fijos.reduce((s, g) => s + Number(g.monto || 0), 0), emp = costoLia(y, m).monto, an = sueldoAnalia(y, m);
-  return {fijos, emp, empSac: emp / 12, an, anSac: an / 12};
+  return {fijos, emp, empSac: sacLia(y, m), an, anSac: an / 12};
 }
 function gastosRango(desde, hasta) {
   const t = {fijos: 0, emp: 0, empSac: 0, an: 0, anSac: 0, variables: 0};
@@ -300,7 +309,7 @@ async function cargar() {
   x.usos = usos.map(u => ({id: u.id, fecha: u.fecha, monto: nn(u.monto), destino: u.destino, detalle: u.detalle || ''}));
   x.gastos = gastos.map(g => ({id: g.id, fecha: g.fecha, concepto: g.concepto, monto: nn(g.monto), tipo: g.tipo}));
   x.fijos = fijos.map(f => ({id: f.id, concepto: f.concepto, monto: nn(f.monto)}));
-  x.recibos = recibos.map(r => ({mes: r.mes, sueldo: nn(r.sueldo), cargas: nn(r.cargas), sac: nn(r.sac), archivos: r.archivos || []}));
+  x.recibos = recibos.map(r => ({mes: r.mes, sueldo: nn(r.sueldo), cargas: nn(r.cargas), sac: nn(r.sac), remun: nn(r.remun), archivos: r.archivos || []}));
   x.facturas = facturas.map(f => ({tipo: f.tipo, nro: f.nro, fecha: f.fecha, items: f.items, desc: nn(f.descuento), ejemplo: f.ejemplo}));
   x.echeqs = echeqs.map(e => ({nro: e.nro, emision: e.emision, fecha: e.fecha, monto: nn(e.monto), plazoFijo: e.plazo_fijo}));
   x.skCta = skcta.map(m => ({tipo: m.tipo, nro: m.nro, fecha: m.fecha, debe: nn(m.debe), haber: nn(m.haber), saldo: nn(m.saldo), resumen: m.resumen}));
@@ -762,7 +771,7 @@ function vGastos() {
   for (let d = new Date(T.ini.getFullYear(), T.ini.getMonth(), 1); d <= HOY; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) meses.push(d);
   const filasLia = meses.map(d => {
     const c = costoLia(d.getFullYear(), d.getMonth()), r = c.r;
-    return `<tr><td>${MESES[d.getMonth()]} ${d.getFullYear()}</td><td class="num">${r ? fmt(r.sueldo) : '—'}</td><td class="num">${r ? fmt(r.cargas) : '—'}</td><td class="num">${r && r.sac ? fmt(r.sac) : '—'}</td><td class="num">${fmt(c.monto)}</td><td class="num">${fmt(c.monto / 12)}</td>
+    return `<tr><td>${MESES[d.getMonth()]} ${d.getFullYear()}</td><td class="num">${r ? fmt(r.sueldo) : '—'}</td><td class="num">${r ? fmt(r.cargas) : '—'}</td><td class="num">${r && r.sac ? fmt(r.sac) : '—'}</td><td class="num">${fmt(c.monto)}</td><td class="num">${fmt(sacLia(d.getFullYear(), d.getMonth()))}</td>
       <td>${r ? `<span class="pill">Recibo cargado</span>${r.archivos && r.archivos.length ? `<div class="small muted">${r.archivos.map(esc).join(', ')}</div>` : ''}` : '<span class="pill warn">Estimado</span>'}</td></tr>`;
   }).reverse().join('');
   const mesesOpts = meses.map(d => `<option value="${mesKey(d.getFullYear(), d.getMonth())}">${MESES[d.getMonth()]} ${d.getFullYear()}</option>`).reverse().join('');
@@ -780,6 +789,7 @@ function vGastos() {
   <section class="card"><h2>Cómo se cuentan los sueldos</h2>
     <p>Cada sueldo cuenta en el mes trabajado, aunque se pague el mes siguiente. El sueldo de marzo se paga en abril, pero suma en marzo, que ya es Invierno.</p>
     <p>El aguinaldo se paga en junio y en diciembre, pero el sistema lo reparte mes a mes: cada mes trabajado guarda la doceava parte. Así una temporada no carga con el aguinaldo que se ganó en la otra.</p>
+    <p class="small muted">En el caso de Lia, la doceava se calcula sobre lo remunerativo del recibo, más las contribuciones que paga el empleador sobre el aguinaldo (28,96 %). Las sumas no remunerativas del convenio no generan aguinaldo.</p>
     <div class="tablewrap"><table><thead><tr><th>${MESES[HOY.getMonth()][0].toUpperCase() + MESES[HOY.getMonth()].slice(1)}</th><th class="num">Sueldo del mes</th><th class="num">Aguinaldo que se guarda</th></tr></thead><tbody>
       <tr><td>Analía</td><td class="num">${fmt(gm.an)}</td><td class="num">${fmt(gm.anSac)}</td></tr>
       <tr><td>Lia, con cargas sociales</td><td class="num">${fmt(gm.emp)}</td><td class="num">${fmt(gm.empSac)}</td></tr>
@@ -793,11 +803,12 @@ function vGastos() {
       <div class="field"><label for="rec-mes">Mes trabajado</label><select id="rec-mes">${mesesOpts}</select></div>
       <div class="field"><label for="rec-sueldo">Sueldo del recibo</label><input id="rec-sueldo" type="text" inputmode="decimal" autocomplete="off" data-monto></div>
       <div class="field"><label for="rec-cargas">Cargas sociales (931)</label><input id="rec-cargas" type="text" inputmode="decimal" autocomplete="off" data-monto></div>
+      <div class="field"><label for="rec-remun">Remunerativo del recibo</label><input id="rec-remun" type="text" inputmode="decimal" autocomplete="off" data-monto placeholder="Para el aguinaldo"></div>
       <div class="field"><label for="rec-sac">Aguinaldo incluido, si hay</label><input id="rec-sac" type="text" inputmode="decimal" autocomplete="off" data-monto placeholder="0"></div>
     </div>
     <div class="row"><button type="button" class="btn primary" id="rec-guardar">Guardar recibo</button><span class="small muted">En el prototipo los montos se escriben a mano. Con un recibo y un 931 de ejemplo armamos la lectura automática.</span></div>
     <div class="tablewrap"><table><thead><tr><th>Mes</th><th class="num">Sueldo</th><th class="num">Cargas</th><th class="num">Aguinaldo pagado</th><th class="num">Costo del mes</th><th class="num">Aguinaldo que se guarda</th><th>Estado</th></tr></thead><tbody>${filasLia}</tbody></table></div>
-    <p class="small muted">Si un recibo trae aguinaldo, ese monto no se vuelve a sumar: ya se fue guardando mes a mes.</p>
+    <p class="small muted">Si un recibo trae aguinaldo, ese monto y sus cargas no se vuelven a sumar: ya se fueron guardando mes a mes.</p>
   </section>
   <section class="card"><h2>Gastos pagados</h2>
     <div class="fields">
@@ -947,9 +958,9 @@ document.addEventListener('click', ev => {
   if (t.id === 'agregar-fijo') { const c = $('#nuevo-fijo').value.trim(), m = num($('#nuevo-fijo-monto').value); if (c && m > 0) { const f = {id: 'f' + Date.now(), concepto: c, monto: m}; S.fijos.push(f); render(); grabar(db.from('fijos').insert({...f, orden: S.fijos.length})).then(() => aviso('Anotado.')).catch(() => {}); } return; }
   if (t.dataset.borrarFijo !== undefined) { const [f] = S.fijos.splice(Number(t.dataset.borrarFijo), 1); render(); if (f) grabar(db.from('fijos').delete().eq('id', f.id)).catch(() => {}); return; }
   if (t.id === 'rec-guardar') {
-    const mes = $('#rec-mes').value, su = num($('#rec-sueldo').value), ca = num($('#rec-cargas').value) || 0, sac = num($('#rec-sac').value) || 0;
+    const mes = $('#rec-mes').value, su = num($('#rec-sueldo').value), ca = num($('#rec-cargas').value) || 0, sac = num($('#rec-sac').value) || 0, remun = num($('#rec-remun').value) || null;
     if (!mes || !(su > 0)) { $('#rec-sueldo').focus(); return; }
-    const rec = {mes, sueldo: su, cargas: ca, sac, archivos: archivosRecibo};
+    const rec = {mes, sueldo: su, cargas: ca, sac, remun, archivos: archivosRecibo};
     S.recibos = (S.recibos || []).filter(r => r.mes !== mes); S.recibos.push(rec);
     archivosRecibo = []; render(); grabar(db.from('recibos').upsert(rec)).then(() => aviso('Recibo guardado.')).catch(() => {}); return;
   }
