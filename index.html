@@ -259,7 +259,7 @@ function sacLia(y, m) {
 }
 let archivosRecibo = [];
 function gastoMes(y, m) {
-  const finMes = new Date(y, m + 1, 0), fijos = S.fijos.filter(g => !g.desde || s2d(g.desde) <= finMes).reduce((s, g) => s + mensual(g), 0), emp = costoLia(y, m).monto, an = sueldoAnalia(y, m);
+  const iniMes = new Date(y, m, 1), finMes = new Date(y, m + 1, 0), fijos = S.fijos.filter(g => (!g.desde || s2d(g.desde) <= finMes) && (!g.hasta || s2d(g.hasta) >= iniMes)).reduce((s, g) => s + mensual(g), 0), emp = costoLia(y, m).monto, an = sueldoAnalia(y, m);
   return {fijos, emp, empSac: sacLia(y, m), an, anSac: an / 12};
 }
 function gastosRango(desde, hasta) {
@@ -318,7 +318,7 @@ async function cargar() {
   x.retiros = retiros.map(r => ({id: r.id, fecha: r.fecha, monto: nn(r.monto)}));
   x.usos = usos.map(u => ({id: u.id, fecha: u.fecha, monto: nn(u.monto), destino: u.destino, detalle: u.detalle || ''}));
   x.gastos = gastos.map(g => ({id: g.id, fecha: g.fecha, concepto: g.concepto, monto: nn(g.monto), tipo: g.tipo}));
-  x.fijos = fijos.map(f => ({id: f.id, concepto: f.concepto, monto: nn(f.monto), cada: f.cada || 'mes', desde: f.desde}));
+  x.fijos = fijos.map(f => ({id: f.id, concepto: f.concepto, monto: nn(f.monto), cada: f.cada || 'mes', desde: f.desde, hasta: f.hasta}));
   x.recibos = recibos.map(r => ({mes: r.mes, sueldo: nn(r.sueldo), cargas: nn(r.cargas), sac: nn(r.sac), remun: nn(r.remun), archivos: r.archivos || []}));
   x.facturas = facturas.map(f => ({tipo: f.tipo, nro: f.nro, fecha: f.fecha, items: f.items, desc: nn(f.descuento), ejemplo: f.ejemplo}));
   x.echeqs = echeqs.map(e => ({nro: e.nro, emision: e.emision, fecha: e.fecha, monto: nn(e.monto), plazoFijo: e.plazo_fijo}));
@@ -805,22 +805,33 @@ function vGastos() {
       <td>${r ? `<span class="pill">Recibo cargado</span>${r.archivos && r.archivos.length ? `<div class="small muted">${r.archivos.map(esc).join(', ')}</div>` : ''}` : '<span class="pill warn">Estimado</span>'}</td></tr>`;
   }).reverse().join('');
   const mesesOpts = meses.map(d => `<option value="${mesKey(d.getFullYear(), d.getMonth())}">${MESES[d.getMonth()]} ${d.getFullYear()}</option>`).reverse().join('');
-  const porMes = S.fijos.reduce((s, g) => s + mensual(g), 0);
+  const vigente = g => (!g.desde || s2d(g.desde) <= HOY) && (!g.hasta || s2d(g.hasta) >= HOY);
+  const porMes = S.fijos.filter(vigente).reduce((s, g) => s + mensual(g), 0);
+  const orden = S.fijos.map((f, i) => i).sort((a, b) => S.fijos[a].concepto.localeCompare(S.fijos[b].concepto) || ((S.fijos[b].desde || '') > (S.fijos[a].desde || '') ? 1 : -1));
+  const iniMesHoy = d2s(new Date(HOY.getFullYear(), HOY.getMonth(), 1));
   return `<section class="card"><h2>Gastos</h2>
     <p class="small muted">Cada gasto se carga una sola vez. Si se repite, elegí cada cuánto y el sistema lo cuenta solo desde esa fecha. Los sueldos no van acá: Lia se carga con su recibo y el de Analía se calcula solo.</p>
     <div class="fields">
       <div class="field"><label for="g-concepto">Concepto</label><input id="g-concepto" type="text" placeholder="Por ejemplo: alquiler, arreglo del aire"></div>
       <div class="field"><label for="g-monto">Monto</label><input id="g-monto" type="text" inputmode="decimal" autocomplete="off" data-monto></div>
-      <div class="field"><label for="g-cada">Cada cuánto</label><select id="g-cada"><option value="una">Una sola vez</option><option value="semana">Todas las semanas</option><option value="mes">Todos los meses</option><option value="año">Una vez por año</option></select></div>
+      <div class="field"><label for="g-cada">Cada cuánto</label><select id="g-cada" onchange="const f = document.getElementById('g-fecha'); if (this.value !== 'una' && f.value === '${d2s(HOY)}') f.value = '${d2s(T.ini)}'; if (this.value === 'una' && f.value === '${d2s(T.ini)}') f.value = '${d2s(HOY)}';"><option value="una">Una sola vez</option><option value="semana">Todas las semanas</option><option value="mes">Todos los meses</option><option value="año">Una vez por año</option></select></div>
       <div class="field"><label for="g-fecha">Fecha (si se repite, desde cuándo)</label><input id="g-fecha" type="date" value="${d2s(HOY)}"></div>
       <div class="field" style="align-self:end"><button type="button" class="btn primary" id="g-agregar">Agregar gasto</button></div>
     </div>
     <h3 style="margin-top:16px">Los que se repiten</h3>
-    ${S.fijos.length ? `<div class="tablewrap"><table><thead><tr><th>Concepto</th><th class="num">Monto</th><th>Cada cuánto</th><th>Desde</th><th class="num">Por mes</th><th></th></tr></thead><tbody>
-      ${S.fijos.map((f, i) => `<tr><td><label for="fijo-${i}">${esc(f.concepto)}</label></td><td class="num"><input id="fijo-${i}" data-fijo="${i}" type="text" inputmode="decimal" autocomplete="off" data-monto value="${fmtIn(f.monto)}" style="max-width:140px"></td><td>${CADA[f.cada] || CADA.mes}</td><td>${f.desde ? fechaCorta(f.desde) : 'Siempre'}</td><td class="num">${fmt(mensual(f))}</td><td><button type="button" class="btn small" data-borrar-fijo="${i}" aria-label="Quitar ${esc(f.concepto)}">Quitar</button></td></tr>`).join('')}
-      <tr class="total"><td colspan="4">Total por mes</td><td class="num">${fmt(porMes)}</td><td></td></tr>
+    ${S.fijos.length ? `<div class="tablewrap"><table><thead><tr><th>Concepto</th><th class="num">Monto</th><th>Cada cuánto</th><th>Desde</th><th>Hasta</th><th class="num">Por mes</th><th></th></tr></thead><tbody>
+      ${orden.map(i => { const f = S.fijos[i], v = vigente(f); return `<tr${v ? '' : ' class="sub"'}><td><label for="fijo-${i}">${esc(f.concepto)}</label></td><td class="num"><input id="fijo-${i}" data-fijo="${i}" type="text" inputmode="decimal" autocomplete="off" data-monto value="${fmtIn(f.monto)}" style="max-width:130px"></td><td>${CADA[f.cada] || CADA.mes}</td><td><input type="date" data-fijo-desde="${i}" value="${f.desde || ''}" aria-label="Desde cuándo cuenta ${esc(f.concepto)}" style="max-width:160px"></td><td>${f.hasta ? fechaCorta(f.hasta) : 'Sigue'}</td><td class="num">${v ? fmt(mensual(f)) : '<span class="small muted">Ya no corre</span>'}</td><td><button type="button" class="btn small" data-borrar-fijo="${i}" aria-label="Quitar ${esc(f.concepto)}">Quitar</button></td></tr>`; }).join('')}
+      <tr class="total"><td colspan="5">Total por mes, hoy</td><td class="num">${fmt(porMes)}</td><td></td></tr>
     </tbody></table></div>
-    <div class="row"><button type="button" class="btn" id="guardar-fijos">Guardar montos cambiados</button><span id="fijos-ok" class="small muted"></span></div>` : '<p class="empty">Todavía no cargaste gastos que se repitan (alquiler, servicios, contador…).</p>'}
+    <div class="row"><button type="button" class="btn" id="guardar-fijos">Guardar cambios</button><span id="fijos-ok" class="small muted"></span><span class="small muted">Para corregir un monto o una fecha mal cargados.</span></div>
+    <h3 style="margin-top:16px">¿Aumentó un gasto?</h3>
+    <p class="small muted">Elegí cuál, el monto nuevo y desde cuándo. Los meses anteriores quedan con el monto viejo.</p>
+    <div class="fields">
+      <div class="field"><label for="cm-fijo">Gasto</label><select id="cm-fijo">${orden.filter(i => vigente(S.fijos[i])).map(i => `<option value="${i}">${esc(S.fijos[i].concepto)} · ${fmt(S.fijos[i].monto)}</option>`).join('')}</select></div>
+      <div class="field"><label for="cm-monto">Monto nuevo</label><input id="cm-monto" type="text" inputmode="decimal" autocomplete="off" data-monto></div>
+      <div class="field"><label for="cm-desde">Desde</label><input id="cm-desde" type="date" value="${iniMesHoy}"></div>
+      <div class="field" style="align-self:end"><button type="button" class="btn" id="cm-guardar">Guardar el aumento</button></div>
+    </div>` : '<p class="empty">Todavía no cargaste gastos que se repitan (alquiler, servicios, contador…).</p>'}
     <h3 style="margin-top:16px">Los de una sola vez</h3>
     ${lista.length ? `<div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Concepto</th><th class="num">Monto</th><th></th></tr></thead><tbody>
       ${lista.map(g => `<tr><td>${fechaCorta(g.fecha)}</td><td>${esc(g.concepto)}</td><td class="num">${fmt(g.monto)}</td><td>${g.id ? `<button type="button" class="btn small" data-borrar-gasto="${esc(g.id)}" aria-label="Quitar ${esc(g.concepto)}">Quitar</button>` : ''}</td></tr>`).join('')}
@@ -977,7 +988,7 @@ document.addEventListener('click', ev => {
   if (t.id === 'otra') { ultimo = null; renderCarrito(); const b = $('#buscar'); if (b) { b.value = ''; b.focus(); } renderResultados(); return; }
   if (t.id === 'cerrar-caja') { cerrarCaja(); return; }
   if (t.id === 'retiro') { const c = S.cierres[cajaFecha], m = c ? c.efectivo - FONDO : 0; if (m > 0) agregarFila('retiros', S.retiros, {fecha: cajaFecha, monto: m}); return; }
-  if (t.id === 'guardar-fijos') { document.querySelectorAll('[data-fijo]').forEach(i => S.fijos[Number(i.dataset.fijo)].monto = num(i.value) || 0); grabar(db.from('fijos').upsert(S.fijos.map((f, i) => ({id: f.id, concepto: f.concepto, monto: f.monto, cada: f.cada || 'mes', desde: f.desde || null, orden: i})))).then(() => { const o = $('#fijos-ok'); if (o) o.textContent = 'Guardado'; }).catch(() => {}); return; }
+  if (t.id === 'guardar-fijos') { document.querySelectorAll('[data-fijo]').forEach(i => S.fijos[Number(i.dataset.fijo)].monto = num(i.value) || 0); document.querySelectorAll('[data-fijo-desde]').forEach(i => S.fijos[Number(i.dataset.fijoDesde)].desde = i.value || null); grabar(db.from('fijos').upsert(S.fijos.map((f, i) => ({id: f.id, concepto: f.concepto, monto: f.monto, cada: f.cada || 'mes', desde: f.desde || null, hasta: f.hasta || null, orden: i})))).then(() => { const o = $('#fijos-ok'); if (o) o.textContent = 'Guardado'; }).catch(() => {}); return; }
   if (t.id === 'uso-guardar') {
     const dest = $('#uso-destino').value, m = num($('#uso-monto').value), det = $('#uso-detalle').value.trim();
     if (!(m > 0)) { $('#uso-monto').focus(); return; }
@@ -1000,6 +1011,14 @@ document.addEventListener('click', ev => {
     if (!c) { $('#g-concepto').focus(); return; } if (!(m > 0)) { $('#g-monto').focus(); return; } if (!f) { $('#g-fecha').focus(); return; }
     if (cada === 'una') agregarFila('gastos', S.gastos, {fecha: f, concepto: c, monto: m, tipo: 'variable'});
     else { const x = {id: 'f' + Date.now(), concepto: c, monto: m, cada, desde: f}; S.fijos.push(x); render(); grabar(db.from('fijos').insert({...x, orden: S.fijos.length})).then(() => aviso('Anotado.')).catch(() => {}); }
+    return;
+  }
+  if (t.id === 'cm-guardar') {
+    const i = Number($('#cm-fijo').value), f = S.fijos[i], m = num($('#cm-monto').value), d = $('#cm-desde').value;
+    if (!f) return; if (!(m > 0)) { $('#cm-monto').focus(); return; } if (!d || (f.desde && d <= f.desde)) { $('#cm-desde').focus(); aviso('La fecha tiene que ser posterior al ' + fechaCorta(f.desde) + '.', true); return; }
+    f.hasta = d2s(addDays(s2d(d), -1)); const x = {id: 'f' + Date.now(), concepto: f.concepto, monto: m, cada: f.cada || 'mes', desde: d};
+    S.fijos.push(x); render();
+    grabar(db.from('fijos').update({hasta: f.hasta}).eq('id', f.id)).then(() => grabar(db.from('fijos').insert({...x, orden: S.fijos.length}))).then(() => aviso('Anotado el aumento.')).catch(() => {});
     return;
   }
   if (t.dataset.borrarGasto) { const i = S.gastos.findIndex(g => g.id === t.dataset.borrarGasto); if (i >= 0) { const [g] = S.gastos.splice(i, 1); render(); grabar(db.from('gastos').delete().eq('id', g.id)).catch(() => {}); } return; }
