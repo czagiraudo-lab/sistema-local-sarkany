@@ -378,7 +378,7 @@ async function subirCopia(file) {
   for (const [id, v] of marcas) { S.banco[id] = v; await grabar(db.from('banco_movs').update({clasif: v}).eq('id', id)); }
   render(); aviso(marcas.length ? 'Listo: se pasaron ' + marcas.length + ' transferencias marcadas.' : 'La copia no tenía transferencias marcadas.');
 }
-let carrito = [], pago = {medio: 'tarjeta', cuotas: 6, comp: 'B', cuit: '', cliente: ''}, ultimo = null;
+let carrito = [], pago = {medio: 'tarjeta', cuotas: 6, comp: 'B', cuit: '', cliente: '', dia: 'hoy'}, ultimo = null;
 let ctaTab = 'clientes', ctaCliente = null, cajaFecha = d2s(HOY);
 
 const VISTAS = [
@@ -503,6 +503,7 @@ function renderCarrito() {
     <div class="field"><span class="label">Cómo paga</span>${seg('medio', [['tarjeta', 'Tarjeta'], ['mp', 'Mercado Pago'], ['efectivo', 'Efectivo'], ['cuenta', 'A cuenta']])}</div>
     ${pago.medio === 'tarjeta' ? `<div class="field"><span class="label">Cuotas</span>${seg('cuotas', [[1, '1 pago'], [3, '3'], [6, '6'], [12, '12'], [18, '18']])}</div>` : ''}
     ${pago.medio === 'cuenta' ? `<div class="field"><label for="cliente">Cliente</label><input id="cliente" type="text" list="clientes-lista" value="${esc(pago.cliente)}" placeholder="Nombre y apellido"><datalist id="clientes-lista">${Object.keys(S.ctas.clientes).map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>` : ''}
+    <div class="field"><span class="label">Día de la venta</span>${seg('dia', [['hoy', 'Hoy'], ['ayer', 'Ayer']])}</div>
     <div class="field"><span class="label">Comprobante</span>${seg('comp', [['B', 'Factura B'], ['A', 'Factura A'], ['I', 'Movimiento interno']])}</div>
     ${pago.comp === 'A' ? `<div class="field"><label for="cuit">CUIT del cliente</label><input id="cuit" type="text" inputmode="numeric" value="${esc(pago.cuit)}" placeholder="11 números"></div>` : ''}
     ${pago.comp === 'I' ? '<p class="small muted">El movimiento interno descuenta el stock y suma en los números del local, pero no pasa por ARCA.</p>' : '<p class="small muted">Por ahora la factura se sigue haciendo como siempre. Cuando conectemos ARCA, va a salir desde acá.</p>'}
@@ -514,7 +515,7 @@ async function confirmarVenta() {
   if (vendiendo) return; vendiendo = true;
   const items = carrito.map(c => ({cod: c.cod, cant: 1, precio: Math.round(Number(c.precio))}));
   const comp = pago.comp, ahora = new Date();
-  const v = {id: (crypto.randomUUID ? crypto.randomUUID() : 'v' + Date.now()), fecha: d2s(HOY), hora: String(ahora.getHours()).padStart(2, '0') + ':' + String(ahora.getMinutes()).padStart(2, '0'), items, medio: pago.medio, cuotas: pago.medio === 'tarjeta' ? Number(pago.cuotas) : 1, comp, vendio: PERFIL.nombre};
+  const v = {id: (crypto.randomUUID ? crypto.randomUUID() : 'v' + Date.now()), fecha: pago.dia === 'ayer' ? d2s(addDays(HOY, -1)) : d2s(HOY), hora: pago.dia === 'ayer' ? '—' : String(ahora.getHours()).padStart(2, '0') + ':' + String(ahora.getMinutes()).padStart(2, '0'), items, medio: pago.medio, cuotas: pago.medio === 'tarjeta' ? Number(pago.cuotas) : 1, comp, vendio: PERFIL.nombre};
   if (pago.medio === 'cuenta') v.cliente = pago.cliente.trim();
   if (comp === 'A') v.cuit = pago.cuit.trim();
   const b = $('#confirmar'); if (b) { b.disabled = true; b.textContent = 'Guardando…'; }
@@ -535,8 +536,8 @@ async function confirmarVenta() {
     const e = estadoTemporada(), dd = margenVenta(v) / e.gd;
     extra = `<div class="note">${dd >= 0.95 ? `Esta venta pagó <b>${dd.toFixed(1).replace('.', ',')} días</b> más del local.` : dd > 0 ? `Esta venta pagó <b>${Math.round(dd * 24)} horas</b> más del local.` : 'Esta venta no llegó a cubrir su costo.'}${faltaParaResultado().length ? '' : ` Ahora el local está pagado hasta el <b>${fechaLarga(e.pagadoHasta)}</b>.`}</div>`;
   }
-  ultimo = `<h3>Venta registrada</h3><p>${esc(v.nro)}</p><p class="num">${fmt(totalVenta(v))} · ${MEDIOS[v.medio]}${v.medio === 'tarjeta' ? ' en ' + v.cuotas + (v.cuotas === 1 ? ' pago' : ' cuotas') : ''}</p>${fac}${extra}<div><button type="button" class="btn primary" id="otra">Hacer otra venta</button></div>`;
-  carrito = []; pago = {medio: 'tarjeta', cuotas: 6, comp: 'B', cuit: '', cliente: ''};
+  ultimo = `<h3>Venta registrada</h3><p>${esc(v.nro)}${v.fecha !== d2s(HOY) ? ' · del ' + fechaCorta(v.fecha) : ''}</p><p class="num">${fmt(totalVenta(v))} · ${MEDIOS[v.medio]}${v.medio === 'tarjeta' ? ' en ' + v.cuotas + (v.cuotas === 1 ? ' pago' : ' cuotas') : ''}</p>${fac}${extra}<div><button type="button" class="btn primary" id="otra">Hacer otra venta</button></div>`;
+  carrito = []; pago = {medio: 'tarjeta', cuotas: 6, comp: 'B', cuit: '', cliente: '', dia: 'hoy'};
   renderCarrito(); renderResultados();
 }
 
@@ -643,7 +644,7 @@ function renderStock() {
     (g[k] = g[k] || []).push(a);
   }
   const lista = Object.values(g).filter(xs => q || ft === 'r' || xs.some(a => a.stock > 0))
-    .sort((x, y) => ordenTemp(x[0].temp, y[0].temp) || x[0].nombre.localeCompare(y[0].nombre) || x[0].color.localeCompare(y[0].color));
+    .sort((x, y) => (an ? (y[0].obs && y[0].obs.length ? 1 : 0) - (x[0].obs && x[0].obs.length ? 1 : 0) : 0) || ordenTemp(x[0].temp, y[0].temp) || x[0].nombre.localeCompare(y[0].nombre) || x[0].color.localeCompare(y[0].color));
   const un = lista.reduce((s, xs) => s + xs.reduce((t, a) => t + a.stock, 0), 0), val = lista.reduce((s, xs) => s + xs.reduce((t, a) => t + a.stock * a.costo, 0), 0);
   const nRev = Object.values(g).filter(xs => xs[0].obs && xs[0].obs.length).length;
   box.innerHTML = `<div class="row small"><span><b class="num">${un}</b> unidades en <b class="num">${lista.length}</b> artículos</span>${an ? `<span class="muted">·</span><span>Valen <b class="num">${fmt(val)}</b> al costo</span>${nRev && ft !== 'r' ? `<span class="muted">·</span><span><b>${nRev}</b> para revisar: tocá «Editar» para corregirlos</span>` : ''}` : ''}</div>
