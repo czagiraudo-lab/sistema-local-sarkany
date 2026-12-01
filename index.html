@@ -117,7 +117,7 @@ td.fcell { width: 60px; padding-right: 0; }
 .tl b { font-variant-numeric: tabular-nums; }
 .revisar { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: var(--warn-soft); max-width: 420px; }
 img.foto { cursor: zoom-in; }
-#foto-zoom { position: fixed; width: 280px; height: 280px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 28px rgba(0,0,0,.22); z-index: 50; pointer-events: none; padding: 6px; }
+#foto-zoom { position: fixed; width: 420px; height: 420px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 28px rgba(0,0,0,.22); z-index: 50; pointer-events: none; padding: 6px; }
 .copias { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
 .copias[hidden] { display: none; }
 .btn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
@@ -809,6 +809,7 @@ function formEdit(xs) {
     <div class="small" style="margin:10px 0 4px"><b>Unidades en el local, por talle</b></div>
     <div class="row" style="gap:8px">${ts.map(x => `<label class="small" style="display:flex;flex-direction:column;gap:2px">${esc(x.talle)}<input type="number" min="0" step="1" inputmode="numeric" data-ed-cod="${esc(x.cod)}" value="${x.stock}" style="width:64px"></label>`).join('')}</div>
     <p class="small muted">${webDe(a) ? `${webDe(a).lista > 0 ? 'Lista ' + webEt(webDe(a)) + ' ' + fmt(webDe(a).lista) : 'En la ' + webEt(webDe(a)) + ' ' + fmt(webDe(a).precio)}${enPromo(webDe(a)) ? ' · Promo hoy ' + fmt(webDe(a).precio) + ' (−' + pctPromo(webDe(a)) + ' %)' : ''}. <button type="button" class="btn small" onclick="document.getElementById('ed-precio').value = '${fmtIn(webDe(a).lista)}'">Usar la lista de la web</button> ` : ''}Cambiar el precio no cambia las ventas ya hechas.${a.obs && a.obs.length ? ' Al guardar se borra el aviso de «Revisar».' : ''}</p>
+    <div class="row" style="gap:10px;margin:6px 0 10px"><span class="fcell" id="ed-foto-ver">${fotoDe(a)}</span><label class="btn small" for="ed-foto">${a.foto ? 'Cambiar la foto' : 'Cargar foto'}</label><input type="file" id="ed-foto" accept="image/*" class="sr"><span class="small muted" id="ed-foto-est">La foto queda para todos los talles de este modelo.</span></div>
     <div class="row"><button type="button" class="btn primary" id="ed-guardar">Guardar</button><button type="button" class="btn" id="ed-cancelar">Cancelar</button></div>
   </div></td></tr>`;
 }
@@ -1182,7 +1183,8 @@ function vBanco() {
   <section class="card"><h3>Copias</h3><p class="small muted">Los datos se guardan solos en la base. Si querés, podés bajar una copia de todo.</p>
     <div class="row"><button type="button" class="btn small" id="copia-bajar">Bajar una copia de todo</button><label class="btn small" for="copia-subir">Pasar lo marcado en el archivo anterior</label><input type="file" id="copia-subir" accept=".json,application/json" class="sr"></div></section>`;
 }
-function vCompras() {
+function vCompras() { return cardFacturasPDF() + vComprasBase(); }
+function vComprasBase() {
   const signo = f => f.tipo === 'NC' ? -1 : 1;
   const neto = f => f.items.reduce((t, i) => t + i.pu * i.cant, 0) * (1 - f.desc);
   const cta = S.skCta || [], ult = cta[cta.length - 1];
@@ -1517,6 +1519,8 @@ document.addEventListener('input', ev => {
 });
 document.addEventListener('change', ev => {
   const t = ev.target;
+  if (t.id === 'ed-foto') { if (t.files[0]) subirFoto(t.files[0]); t.value = ''; return; }
+  if (t.id === 'fac-subir') { subirFacturas([...t.files]); t.value = ''; return; }
   if (t.id === 'banco-subir') { subirExtractos([...t.files]); t.value = ''; return; }
   if (t.dataset.precio !== undefined) { renderCarrito(); return; }
   if (t.id === 'st-rubro') { stockFiltro.rubro = t.value; renderStock(); return; }
@@ -1537,6 +1541,98 @@ document.addEventListener('dragover', ev => { const d = ev.target.closest && ev.
 document.addEventListener('dragleave', ev => { const d = ev.target.closest && ev.target.closest('#drop'); if (d) d.classList.remove('over'); });
 document.addEventListener('drop', ev => { const d = ev.target.closest && ev.target.closest('#drop'); if (d) { ev.preventDefault(); d.classList.remove('over'); sumarArchivos(ev.dataTransfer.files); } });
 document.addEventListener('paste', ev => { if (vistaActual() === 'gastos' && ev.clipboardData && ev.clipboardData.files.length) { ev.preventDefault(); sumarArchivos(ev.clipboardData.files); } });
+// ---- Fotos de los artículos: se achican en el navegador y se guardan en la carpeta «fotos» de Supabase ----
+async function achicarFoto(file, max = 900) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
+  return await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+}
+async function subirFoto(file) {
+  const xs = Object.values(S.arts).filter(a => claveArt(a) === stockEdit); if (!xs.length) return;
+  const est = $('#ed-foto-est'); if (est) est.textContent = 'Subiendo la foto…';
+  try {
+    const blob = await achicarFoto(file);
+    const nombre = (xs[0].nombre + '-' + xs[0].color + '-' + (xs[0].temp || '')).normalize('NFD').replace(/[^\w-]+/g, '').toLowerCase() + '-' + Date.now() + '.jpg';
+    const {error} = await db.storage.from('fotos').upload('art/' + nombre, blob, {contentType: 'image/jpeg', upsert: false});
+    if (error) throw error;
+    const url = db.storage.from('fotos').getPublicUrl('art/' + nombre).data.publicUrl;
+    const sinFoto = o => (o || []).filter(x => !/cargale la foto/.test(x)).map(x => x.replace(' y la foto', ''));
+    await Promise.all(xs.map(a => grabar(db.from('articulos').update({foto: url, obs: sinFoto(a.obs)}).eq('cod', a.cod))));
+    xs.forEach(a => { a.foto = url; a.obs = sinFoto(a.obs); });
+    const v = $('#ed-foto-ver'); if (v) v.innerHTML = fotoDe(xs[0]);
+    if (est) est.textContent = 'Foto guardada.';
+    renderStock(); aviso('Foto guardada.');
+  } catch (e) { if (est) est.textContent = ''; aviso('No se pudo subir la foto: ' + textoError(e), true); }
+}
+// ---- Facturas de Sarkany en PDF: se leen en el navegador; al guardarlas, la base suma (o resta, si es nota de crédito) al stock ----
+function cardFacturasPDF() {
+  return `<section class="card"><h2>Subir facturas de Sarkany</h2>
+    <p class="small muted">Cuando llega por mail una factura o una nota de crédito de Sarkany, subí el PDF acá (podés elegir varios). Lo que vino entra solo al stock con su costo; los modelos nuevos se crean con su código y quedan en «Para revisar» para ponerles la foto. La nota de crédito descuenta lo devuelto. Si un PDF ya se había subido, no suma dos veces.</p>
+    <div class="row"><label class="btn primary" for="fac-subir">Subir PDF</label><input type="file" id="fac-subir" multiple accept="application/pdf,.pdf" class="sr"></div>
+    <div id="fac-est" class="small" style="margin-top:8px"></div></section>`;
+}
+let PDFJS = null;
+async function lectorPDF() {
+  if (PDFJS) return PDFJS;
+  const base = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
+  PDFJS = await import(base + 'pdf.min.mjs');
+  PDFJS.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.mjs';
+  return PDFJS;
+}
+async function lineasPDF(pdfjs, buf) {
+  const doc = await pdfjs.getDocument({data: buf}).promise, out = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    const tc = await (await doc.getPage(p)).getTextContent();
+    const its = tc.items.filter(i => i.str.trim()).map(i => ({s: i.str, x: i.transform[4], y: i.transform[5], w: i.width}));
+    its.sort((a, b) => b.y - a.y || a.x - b.x);
+    const filas = [];
+    for (const i of its) { const f = filas.find(f => Math.abs(f.y - i.y) < 2.5); if (f) f.its.push(i); else filas.push({y: i.y, its: [i]}); }
+    filas.sort((a, b) => b.y - a.y).forEach(f => out.push(f.its.sort((a, b) => a.x - b.x).map(i => i.s.trim()).join(' ')));
+  }
+  return out;
+}
+function leerFacturaSk(lineas, archivo) {
+  const txt = lineas.join('\n'), n = s => Number(s.replace(/\./g, '').replace(',', '.'));
+  const LINEA = /^(\S+)\s+(\S+)\s+(.*?)\s+(\d+)\s+\$\s*([\d.]+,\d\d)\s+\$?\s*([\d.]+,\d\d)$/;
+  const nro = txt.match(/N[º°o]:?\s*(\d+)\s*-\s*(\d+)/), fe = txt.match(/Fecha\s*:\s*(\d\d)\/(\d\d)\/(\d{4})/);
+  if (!nro || !fe || !/SARKANY/i.test(txt)) return null;
+  const tipo = /NOTA DE CR[EÉ]DITO/i.test(txt) || /^NA[-_ ]/i.test(archivo || '') ? 'NC' : 'FA';
+  const nr = nro[1].padStart(4, '0') + '-' + nro[2].padStart(8, '0');
+  const items = [];
+  for (const l of lineas) { const m = l.trim().match(LINEA); if (m && !/^CODIGO/.test(l)) { const [, cod, , desc, cant, pu] = m; items.push({cod, cant: Number(cant), pu: n(pu), desc: desc.replace(/\s+/g, ' ').trim()}); } }
+  const parcial = txt.match(/NETO GRAVADO\s*\$?\s*([\d.]+,\d\d)/), total = txt.match(/TOTAL EN \$\s*([\d.]+,\d\d)/);
+  const suma = Math.round(items.reduce((t, i) => t + i.cant * i.pu, 0) * 100) / 100;
+  const cierra = !!parcial && Math.abs(suma - n(parcial[1])) < 0.05;
+  return {id: tipo + ' ' + nr, tipo, nro: nr, fecha: `${fe[3]}-${fe[2]}-${fe[1]}`, items, total: total ? n(total[1]) : null, cierra};
+}
+async function subirFacturas(files) {
+  const est = $('#fac-est'), lineas = [], poner = () => { if ($('#fac-est')) $('#fac-est').innerHTML = lineas.join('<br>'); };
+  if (!files.length) return;
+  lineas.push('Leyendo…'); poner();
+  let pdfjs; try { pdfjs = await lectorPDF(); } catch (e) { aviso('No se pudo abrir el lector de PDF. Revisá la conexión y probá de nuevo.', true); return; }
+  lineas.length = 0; let cargadas = 0;
+  const ya = new Set(S.facturas.map(f => f.tipo + ' ' + f.nro));
+  for (const f of files) {
+    let r = null;
+    try { r = leerFacturaSk(await lineasPDF(pdfjs, new Uint8Array(await f.arrayBuffer())), f.name); } catch (e) { r = null; }
+    if (!r || !r.items.length) { lineas.push(`<b>${esc(f.name)}</b>: no parece una factura de Sarkany. No se cargó.`); poner(); continue; }
+    const nombre = (r.tipo === 'NC' ? 'Nota de crédito ' : 'Factura ') + r.nro + ' del ' + fechaCorta(r.fecha);
+    if (!r.cierra) { lineas.push(`<b>${esc(nombre)}</b>: no pude leer bien todos los renglones (no da el total). No se cargó: pasásela a Pablo.`); poner(); continue; }
+    if (ya.has(r.id)) { lineas.push(`<b>${esc(nombre)}</b>: ya estaba cargada.`); poner(); continue; }
+    const nuevos = new Set(r.items.filter(i => !S.arts[i.cod]).map(i => i.cod.slice(0, -2)));
+    const un = r.items.reduce((t, i) => t + i.cant, 0);
+    try {
+      await grabar(db.from('facturas').insert({id: r.id, tipo: r.tipo, nro: r.nro, fecha: r.fecha, items: r.items.map(({cod, cant, pu, desc}) => ({cod, cant, pu, desc}))}));
+      ya.add(r.id); cargadas++;
+      const viejo = r.fecha <= '2026-11-30';
+      lineas.push(`<b>${esc(nombre)}</b>: ${viejo ? 'cargada (es de antes del 30/11, ya estaba en el stock del Excel; sólo suma el costo)' : r.tipo === 'NC' ? `se descontaron ${un} unidades del stock` : `entraron ${un} unidades al stock${r.items.some(i => !S.arts[i.cod]) && nuevos.size ? ' (hay modelos o talles nuevos: fijate en Stock › Para revisar)' : ''}`}.`);
+    } catch (e) { lineas.push(`<b>${esc(nombre)}</b>: no se pudo guardar.`); }
+    poner();
+  }
+  if (cargadas) { await recargar(); poner(); }
+}
 window.addEventListener('hashchange', () => { if (d2s(new Date()) !== d2s(HOY)) { location.reload(); return; } if (vistaActual() === 'caja') cajaFecha = d2s(HOY); render(); });
 // Si la página quedó abierta de un día para el otro, al volver se recarga con la fecha nueva.
 document.addEventListener('visibilitychange', () => { if (!document.hidden && d2s(new Date()) !== d2s(HOY)) location.reload(); });
@@ -1547,7 +1643,7 @@ document.addEventListener('mouseover', ev => {
   const f = ev.target.closest ? ev.target.closest('img.foto') : null;
   if (!f) { zoomImg.hidden = true; return; }
   zoomImg.src = f.src; zoomImg.hidden = false;
-  const r = f.getBoundingClientRect(), T = 294;
+  const r = f.getBoundingClientRect(), T = 434;
   let left = r.right + 12; if (left + T > innerWidth - 8) left = Math.max(8, r.left - T - 12);
   zoomImg.style.left = left + 'px';
   zoomImg.style.top = Math.min(Math.max(8, r.top + r.height / 2 - T / 2), innerHeight - T - 8) + 'px';
