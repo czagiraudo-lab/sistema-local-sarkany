@@ -1015,12 +1015,13 @@ function catGalicia(cta, tipo, det, m) {
   const d = det.join(' ');
   if (cta === 'CA') {
     if (/E\.P\.E\.C|V MARIA|AUTONOMOS|IMP\.AFIP|30531161528/.test(d)) return 'servicios';
-    if (tipo.startsWith('TRANSF. CTAS PROPIAS') && m > 0) return 'propias';
+    if (/CTAS PROPIAS|CUENTA PROPIA/.test(tipo) && m > 0) return 'propias';
+    if (d.includes('NARANJA') && m > 0) return 'tarjetas';
     if (tipo.startsWith('SUSCRIPCION FIMA') || tipo.startsWith('RESCATE FIMA')) return 'fima';
     if (/^(PERCEP|PERC\.|IMP\. |COMISION|IVA|ING\. BRUTOS|IMPUESTO|INTERES)/.test(tipo)) return 'costos';
     return 'revisar';
   }
-  if (tipo.startsWith('ACREDITAMIENTO PRISMA')) return 'tarjetas';
+  if (tipo.startsWith('ACREDITAMIENTO PRISMA') || (d.includes('NARANJA') && m > 0)) return 'tarjetas';
   if (tipo.startsWith('ANUL. PAGO')) return 'anulacion';
   if (tipo.startsWith('SUSCRIPCION FIMA') || tipo.startsWith('RESCATE FIMA')) return 'fima';
   if (tipo.startsWith('ECHEQ') || d.includes('RICKY SARKANY')) return 'sarkany';
@@ -1034,6 +1035,7 @@ function catGalicia(cta, tipo, det, m) {
 function lindoGalicia(tipo, det) {
   const d = det.join(' ');
   if (tipo.startsWith('ACREDITAMIENTO PRISMA')) return 'Tarjeta ' + (det[0] && det[0].startsWith('VISA') ? 'Visa' : 'Mastercard');
+  if (d.includes('NARANJA') && tipo.startsWith('SERVICIO PAGO')) return 'Tarjeta Naranja';
   if (tipo.startsWith('ANUL. PAGO')) return 'Venta con tarjeta anulada';
   if (tipo.startsWith('SUSCRIPCION FIMA')) return 'Pasaste al fondo FIMA';
   if (tipo.startsWith('RESCATE FIMA')) return 'Sacaste del fondo FIMA';
@@ -1041,7 +1043,7 @@ function lindoGalicia(tipo, det) {
   if (d.includes('RICKY SARKANY')) return 'Transferencia a Sarkany';
   if (tipo.startsWith('ACREDITACIÓN VENC') || tipo.startsWith('ACREDITACION VENC')) return 'Venció un plazo fijo';
   if (d.includes('DON EMILIO')) return 'Entró de Don Emilio SRL';
-  if (tipo.startsWith('TRANSF. CTAS PROPIAS')) return 'Transferencia entre tus cuentas';
+  if (/CTAS PROPIAS|CUENTA PROPIA/.test(tipo)) return 'Transferencia entre tus cuentas';
   if (d.includes('E.P.E.C')) return 'Luz (EPEC)';
   if (d.includes('V MARIA')) return 'Tasa municipal Villa María';
   if (d.includes('AUTONOMOS')) return 'Autónomos';
