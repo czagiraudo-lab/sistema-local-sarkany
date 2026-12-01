@@ -1504,7 +1504,7 @@ document.addEventListener('click', ev => {
 });
 // Gastos que vienen con factura A: se carga lo que se pagó y se graba sin IVA (crédito fiscal de Analía).
 function ivaGasto(c) {
-  if (/(luz|epec)/i.test(c)) return {tasa: 0.27, nombre: 'Luz (EPEC, sin IVA 27 %)'};
+  if (/(luz|epec)/i.test(c)) return {tasa: 0.27, nombre: 'Luz (EPEC, sin IVA 27 %)'};
   return null;
 }
 function avisoIvaGasto() {
