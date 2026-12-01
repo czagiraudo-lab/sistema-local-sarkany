@@ -1239,7 +1239,7 @@ function vGastos() {
     <p class="small muted">Cada vez que pagás algo del local, cargalo acá: qué es, cuánto y qué mes estás pagando. Los sueldos no van acá: Lia se carga con su recibo y el de Analía se calcula solo.</p>
     <div class="fields">
       <div class="field"><label for="g-concepto">Qué es</label><input id="g-concepto" type="text" list="g-conceptos" placeholder="Por ejemplo: alquiler, luz, contador"><datalist id="g-conceptos">${conceptos.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
-      <div class="field"><label for="g-monto">Monto</label><input id="g-monto" type="text" inputmode="decimal" autocomplete="off" data-monto></div>
+      <div class="field"><label for="g-monto">Monto que pagaste</label><input id="g-monto" type="text" inputmode="decimal" autocomplete="off" data-monto><div class="small muted" id="g-iva"></div></div>
       <div class="field"><label for="g-mes">Mes que paga</label><select id="g-mes">${opMes.map(d => { const k = mesKey(d.getFullYear(), d.getMonth()); return `<option value="${k}"${k === hoyK ? ' selected' : ''}>${nombreMes(k)}</option>`; }).join('')}</select></div>
       <div class="field" style="align-self:end"><button type="button" class="btn primary" id="g-agregar">Anotar el pago</button></div>
     </div>
@@ -1472,8 +1472,9 @@ document.addEventListener('click', ev => {
     archivosRecibo = []; render(); grabar(db.from('recibos').upsert(rec)).then(() => aviso('Recibo guardado.')).catch(() => {}); return;
   }
   if (t.id === 'g-agregar') {
-    const c = $('#g-concepto').value.trim(), m = num($('#g-monto').value), mes = $('#g-mes').value;
-    if (!c) { $('#g-concepto').focus(); return; } if (!(m > 0)) { $('#g-monto').focus(); return; }
+    const c0 = $('#g-concepto').value.trim(), m0 = num($('#g-monto').value), mes = $('#g-mes').value;
+    if (!c0) { $('#g-concepto').focus(); return; } if (!(m0 > 0)) { $('#g-monto').focus(); return; }
+    const iv = ivaGasto(c0), c = iv ? iv.nombre : c0, m = iv ? Math.round(m0 / (1 + iv.tasa) * 100) / 100 : m0;
     agregarFila('gastos', S.gastos, {fecha: d2s(HOY), concepto: c, monto: m, tipo: 'variable', mes: mes + '-01'});
     return;
   }
@@ -1501,6 +1502,17 @@ document.addEventListener('click', ev => {
   if (t.dataset.bcta) { bancoCta = t.dataset.bcta; render(); return; }
   if (t.dataset.bclas) { const id = t.dataset.bclas, v = S.banco[id] === t.dataset.val ? null : t.dataset.val; if (v) S.banco[id] = v; else delete S.banco[id]; render(); grabar(db.from('banco_movs').update({clasif: v}).eq('id', id)).catch(() => {}); return; }
 });
+// Gastos que vienen con factura A: se carga lo que se pagó y se graba sin IVA (crédito fiscal de Analía).
+function ivaGasto(c) {
+  if (/(luz|epec)/i.test(c)) return {tasa: 0.27, nombre: 'Luz (EPEC, sin IVA 27 %)'};
+  return null;
+}
+function avisoIvaGasto() {
+  const el = $('#g-iva'), ci = $('#g-concepto'), mi = $('#g-monto'); if (!el || !ci || !mi) return;
+  const iv = ivaGasto(ci.value), m = num(mi.value);
+  el.textContent = iv ? (m > 0 ? `Se graba sin IVA: ${fmt(Math.round(m / (1 + iv.tasa) * 100) / 100)}` : 'Poné el total de la factura: se graba sin IVA.') : '';
+}
+document.addEventListener('input', ev => { if (ev.target.id === 'g-monto' || ev.target.id === 'g-concepto') avisoIvaGasto(); });
 document.addEventListener('input', ev => {
   const t = ev.target;
   if (t.id === 'buscar') { renderResultados(); return; }
