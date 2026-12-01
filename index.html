@@ -1571,8 +1571,9 @@ function cardFacturasPDF() {
   return `<section class="card"><h2>Subir facturas de Sarkany</h2>
     <p class="small muted">Cuando llega por mail una factura o una nota de crédito de Sarkany, subí el PDF acá (podés elegir varios). Lo que vino entra solo al stock con su costo; los modelos nuevos se crean con su código y quedan en «Para revisar» para ponerles la foto. La nota de crédito descuenta lo devuelto. Si un PDF ya se había subido, no suma dos veces.</p>
     <div class="row"><label class="btn primary" for="fac-subir">Subir PDF</label><input type="file" id="fac-subir" multiple accept="application/pdf,.pdf" class="sr"></div>
-    <div id="fac-est" class="small" style="margin-top:8px"></div></section>`;
+    <div id="fac-est" class="small" style="margin-top:8px">${FAC_EST.join('<br>')}</div></section>`;
 }
+const FAC_EST = [];
 let PDFJS = null;
 async function lectorPDF() {
   if (PDFJS) return PDFJS;
@@ -1608,9 +1609,9 @@ function leerFacturaSk(lineas, archivo) {
   return {id: tipo + ' ' + nr, tipo, nro: nr, fecha: `${fe[3]}-${fe[2]}-${fe[1]}`, items, total: total ? n(total[1]) : null, cierra};
 }
 async function subirFacturas(files) {
-  const est = $('#fac-est'), lineas = [], poner = () => { if ($('#fac-est')) $('#fac-est').innerHTML = lineas.join('<br>'); };
+  const lineas = FAC_EST, poner = () => { if ($('#fac-est')) $('#fac-est').innerHTML = lineas.join('<br>'); };
   if (!files.length) return;
-  lineas.push('Leyendo…'); poner();
+  lineas.length = 0; lineas.push('Leyendo…'); poner();
   let pdfjs; try { pdfjs = await lectorPDF(); } catch (e) { aviso('No se pudo abrir el lector de PDF. Revisá la conexión y probá de nuevo.', true); return; }
   lineas.length = 0; let cargadas = 0;
   const ya = new Set(S.facturas.map(f => f.tipo + ' ' + f.nro));
