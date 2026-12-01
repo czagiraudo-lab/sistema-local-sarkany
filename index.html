@@ -343,7 +343,7 @@ async function cargar() {
   const cfg = Object.fromEntries(config.map(c => [c.clave, c.valor]));
   x.empleadaCosto = Number(cfg.empleadaCosto || 0);
   const bi = info[0] || {};
-  BANCO = {banco: bi.banco || '', cuenta: bi.cuenta || '', desde: bi.desde || d2s(HOY), hasta: bi.hasta || d2s(HOY), movs: movs.map(m => ({id: m.id, f: m.fecha, d: m.descr, o: m.original, m: nn(m.monto), c: m.cat, s: nn(m.saldo)}))};
+  BANCO = {banco: bi.banco || '', cuenta: bi.cuenta || '', desde: bi.desde || d2s(HOY), hasta: bi.hasta || d2s(HOY), movs: movs.map(m => ({id: m.id, cta: m.cuenta || 'CC', f: m.fecha, d: m.descr, o: m.original, m: nn(m.monto), c: m.cat, s: m.saldo == null ? NaN : nn(m.saldo), ref: m.ref || ''})).sort((a, b) => a.f < b.f ? -1 : a.f > b.f ? 1 : 0)};
   movs.forEach(m => { if (m.clasif) x.banco[m.id] = m.clasif; });
   try { const w = await traerTodo('web_precios'); x.web = Object.fromEntries(w.map(r => [r.ref, {lista: nn(r.lista), precio: nn(r.precio), link: r.link, f: r.actualizado, t: r.tienda}])); } catch (e) { x.web = {}; }
   try { const pw = await traerTodo('web_promos'); x.promosWeb = Object.fromEntries(pw.filter(p => Date.now() - new Date(p.actualizado).getTime() < 3 * 864e5).map(p => [p.tienda, {cuotas: p.cuotas, tr: nn(p.transf_pct), texto: p.texto}])); } catch (e) { x.promosWeb = {}; }
@@ -885,7 +885,7 @@ function vTemporada() {
   const plata = res - stockT + deuda;
   const vieja = analizar(T.ini, HOY, x => !esTemp(x));
   const falta = faltaParaResultado(), completo = !falta.length;
-  const bms = BANCO.movs.filter(m => s2d(m.f) >= T.ini && s2d(m.f) <= HOY);
+  const bms = BANCO.movs.filter(m => m.cta === 'CC' && s2d(m.f) >= T.ini && s2d(m.f) <= HOY);
   const bsum = f => bms.filter(f).reduce((s, m) => s + m.m, 0);
   const bk = {tarj: bsum(m => m.c === 'tarjetas'), anul: bsum(m => m.c === 'anulacion'), sk: bsum(m => m.c === 'sarkany'), cost: bsum(m => m.c === 'costos'), otros: bsum(m => m.c === 'revisar' && S.banco[m.id] === 'local')};
   const bNeto = bk.tarj + bk.anul + bk.sk + bk.cost + bk.otros, bSinMarcar = bms.filter(m => m.c === 'revisar' && !S.banco[m.id]).length;
@@ -988,37 +988,197 @@ const CATB = [
   ['costos', 'Costos del banco y de las tarjetas', 'Comisión de la cuenta, alquiler del posnet, impuesto al cheque y aportes a las promos del Galicia.', 'Gasto del local'],
   ['aporte', 'Aportes de afuera', 'Don Emilio SRL: otra actividad, nada que ver con Sarkany.', 'No es venta ni gasto del local'],
   ['personal', 'Gastos personales', 'El seguro del auto.', 'No es de Sarkany'],
-  ['revisar', 'Transferencias a tu otra cuenta', 'Hay que mirarlas una por una, abajo.', 'Para revisar'],
+  ['ventamp', 'Cobros de ventas', 'Ventas y señas del sistema que entraron por acá (mismo monto, hasta 3 días de diferencia).', 'Venta del local'],
+  ['servicios', 'Servicios y aportes', 'Luz, tasa municipal, autónomos y AFIP.', 'Ya están en Gastos'],
+  ['propias', 'Entró de tu otra cuenta', 'Plata que pasaste desde la cuenta corriente.', 'No es venta ni gasto'],
+  ['revisar', 'Para revisar', 'Transferencias y movimientos que hay que mirar uno por uno, abajo.', 'Para revisar'],
 ];
+const CTAS = {CC: 'Galicia · cuenta corriente', CA: 'Galicia · caja de ahorro', MP: 'Mercado Pago'};
+let bancoCta = 'CC';
+const sinAcento = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+function numX(v) {
+  if (typeof v === 'number') return v;
+  let t = String(v == null ? '' : v).replace(/[$\s]/g, ''); if (!t) return NaN;
+  if (/,\d{1,2}$/.test(t) || /^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '').replace(',', '.'); else t = t.replace(/,/g, '');
+  return Number(t);
+}
+function fechaX(v) {
+  if (v instanceof Date && !isNaN(v)) return d2s(v);
+  const t = String(v == null ? '' : v).trim(); let m;
+  if ((m = t.match(/^(\d{4})-(\d{2})-(\d{2})/))) return m[1] + '-' + m[2] + '-' + m[3];
+  if ((m = t.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})/))) return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
+  return null;
+}
+function hashX(s) { let a = 0x811c9dc5, b = 7; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = (Math.imul(b, 31) + c) | 0; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); }
+// Qué es cada movimiento del Galicia: las mismas reglas que se usaron con los extractos de septiembre a noviembre.
+function catGalicia(cta, tipo, det, m) {
+  const d = det.join(' ');
+  if (cta === 'CA') {
+    if (/E\.P\.E\.C|V MARIA|AUTONOMOS|IMP\.AFIP|30531161528/.test(d)) return 'servicios';
+    if (tipo.startsWith('TRANSF. CTAS PROPIAS') && m > 0) return 'propias';
+    if (tipo.startsWith('SUSCRIPCION FIMA') || tipo.startsWith('RESCATE FIMA')) return 'fima';
+    if (/^(PERCEP|PERC\.|IMP\. |COMISION|IVA|ING\. BRUTOS|IMPUESTO|INTERES)/.test(tipo)) return 'costos';
+    return 'revisar';
+  }
+  if (tipo.startsWith('ACREDITAMIENTO PRISMA')) return 'tarjetas';
+  if (tipo.startsWith('ANUL. PAGO')) return 'anulacion';
+  if (tipo.startsWith('SUSCRIPCION FIMA') || tipo.startsWith('RESCATE FIMA')) return 'fima';
+  if (tipo.startsWith('ECHEQ') || d.includes('RICKY SARKANY')) return 'sarkany';
+  if (tipo.startsWith('ACREDITACIÓN VENC') || tipo.startsWith('ACREDITACION VENC')) return 'plazofijo';
+  if (d.includes('DON EMILIO')) return 'aporte';
+  if (tipo.startsWith('TRANSF. CTAS PROPIAS')) return 'revisar';
+  if (tipo.startsWith('DEB. AUTOM') && d.includes('SEG-AUTOS')) return 'personal';
+  if (tipo.startsWith('TRANSFERENCIA')) return 'revisar';
+  return 'costos';
+}
+function lindoGalicia(tipo, det) {
+  const d = det.join(' ');
+  if (tipo.startsWith('ACREDITAMIENTO PRISMA')) return 'Tarjeta ' + (det[0] && det[0].startsWith('VISA') ? 'Visa' : 'Mastercard');
+  if (tipo.startsWith('ANUL. PAGO')) return 'Venta con tarjeta anulada';
+  if (tipo.startsWith('SUSCRIPCION FIMA')) return 'Pasaste al fondo FIMA';
+  if (tipo.startsWith('RESCATE FIMA')) return 'Sacaste del fondo FIMA';
+  if (tipo.startsWith('ECHEQ')) return 'Echeq ' + tipo.split(' ').pop() + ' a Sarkany';
+  if (d.includes('RICKY SARKANY')) return 'Transferencia a Sarkany';
+  if (tipo.startsWith('ACREDITACIÓN VENC') || tipo.startsWith('ACREDITACION VENC')) return 'Venció un plazo fijo';
+  if (d.includes('DON EMILIO')) return 'Entró de Don Emilio SRL';
+  if (tipo.startsWith('TRANSF. CTAS PROPIAS')) return 'Transferencia entre tus cuentas';
+  if (d.includes('E.P.E.C')) return 'Luz (EPEC)';
+  if (d.includes('V MARIA')) return 'Tasa municipal Villa María';
+  if (d.includes('AUTONOMOS')) return 'Autónomos';
+  if (d.includes('IMP.AFIP')) return 'AFIP (VEP)';
+  if (d.includes('30531161528')) return 'Centro de Empleados de Comercio';
+  if (tipo.startsWith('DEB. AUTOM')) return 'Débito automático' + (det[0] ? ' (' + det[0] + ')' : '');
+  if (tipo.startsWith('IMP. DEB') || tipo.startsWith('IMP. CRE')) return 'Impuesto al cheque';
+  if (tipo.startsWith('DEV.IMP')) return 'Devolución de impuesto al cheque';
+  if (tipo.startsWith('COMISION')) return 'Comisión de la cuenta' + (det[0] ? ' (' + det[0] + ')' : '');
+  if (tipo === 'IVA') return 'IVA de la comisión';
+  if (tipo.startsWith('SERVICIO TERMINAL')) return 'Alquiler del posnet (Payway)';
+  if (tipo.startsWith('AJUSTE APORTES')) return 'Aporte a las promos del Galicia';
+  if (tipo.startsWith('ING. BRUTOS')) return 'Ingresos Brutos sobre lo que entra';
+  if (tipo.startsWith('INTERESES')) return 'Intereses por quedar en rojo';
+  if (tipo.startsWith('IMPUESTO DE SELLOS')) return 'Impuesto de sellos';
+  const t = (tipo + (det[0] ? ' · ' + det[0] : '')).toLowerCase();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+// Extracto del homebanking del Galicia (Excel): título «Banco Galicia - Cuenta Corriente / Caja Ahorro», columnas Fecha, Movimiento, Débito, Crédito, Saldo.
+function leerGalicia(filas) {
+  const t0 = String((filas[0] || [])[0] || '');
+  if (!/^Banco Galicia/i.test(t0)) return null;
+  const cta = /Caja/i.test(t0) ? 'CA' : 'CC', h = filas.findIndex(r => sinAcento(r[0]) === 'fecha');
+  if (h < 0) return null;
+  const out = [];
+  for (const r of filas.slice(h + 1)) {
+    const f = fechaX(r[0]); if (!f) continue;
+    const ls = String(r[1] || '').split('\n').map(x => x.trim()).filter(Boolean), tipo = ls[0] || '', det = ls.slice(1);
+    const m = Math.round(((numX(r[2]) || 0) + (numX(r[3]) || 0)) * 100) / 100, s = numX(r[4]);
+    out.push({id: cta + '-' + hashX([f, ls.join(' '), m, s].join('|')), cta, f, o: tipo, d: lindoGalicia(tipo, det), m, s, c: catGalicia(cta, tipo, det, m)});
+  }
+  return out;
+}
+// Reporte de Mercado Pago (Excel o CSV): se buscan las columnas por su nombre, en castellano o en inglés.
+function leerMP(filas) {
+  const h = filas.findIndex(r => r.some(c => /fecha|date/.test(sinAcento(c))) && r.some(c => /monto|importe|amount|credito|credit|debito|debit|valor/.test(sinAcento(c))));
+  if (h < 0) return null;
+  const H = filas[h].map(sinAcento), col = (...res) => { for (const re of res) { const i = H.findIndex(x => re.test(x)); if (i >= 0) return i; } return -1; };
+  const cF = col(/^fecha de (liberacion|aprobacion|acreditacion|origen)/, /release_date/, /^fecha/, /date/);
+  const cD = col(/descripcion|description/, /detalle|concepto/, /tipo de operacion/, /record_type/, /^operacion/);
+  const cCr = col(/net_credit_amount/, /credito/, /^entrada/), cDb = col(/net_debit_amount/, /debito/, /^salida/);
+  const cM = col(/monto neto|net_amount|importe neto/, /^monto|^importe|amount|valor/);
+  const cS = col(/saldo|balance/), cId = col(/source_id|id de (la )?operacion|numero de operacion|n.{0,2} de operacion|reference_id|operation_id/);
+  if (cF < 0 || (cM < 0 && cCr < 0 && cDb < 0)) return null;
+  const out = [], vistos = {};
+  for (const r of filas.slice(h + 1)) {
+    const f = fechaX(r[cF]); if (!f) continue;
+    let m = cCr >= 0 || cDb >= 0 ? (cCr >= 0 ? numX(r[cCr]) || 0 : 0) - Math.abs(cDb >= 0 ? numX(r[cDb]) || 0 : 0) : numX(r[cM]);
+    if (!m || isNaN(m)) continue; m = Math.round(m * 100) / 100;
+    const o = String(cD >= 0 ? r[cD] : '').trim(), opId = cId >= 0 ? String(r[cId]).trim() : '';
+    const base = [f, o, m].join('|'); vistos[base] = (vistos[base] || 0) + 1;
+    out.push({id: 'MP-' + (opId ? opId + '-' + hashX(base) : hashX(base + '|' + vistos[base])), cta: 'MP', f, o, d: o || (m > 0 ? 'Entró plata' : 'Salió plata'), m, s: cS >= 0 ? numX(r[cS]) : NaN,
+      c: /comision|cargo por|costo de|impuesto|retencion|percepcion|^fee$|tarifa/.test(sinAcento(o)) ? 'costos' : 'revisar'});
+  }
+  return out;
+}
+// Lo que entra por Mercado Pago se compara con las ventas y señas del sistema cobradas por Mercado Pago o transferencia.
+function marcarVentasMP(filas) {
+  const usadas = new Set(BANCO.movs.map(m => m.ref).filter(Boolean));
+  const cands = S.ventas.filter(v => !v.anulada && (v.medio === 'mp' || v.medio === 'transferencia'))
+    .map(v => ({id: 'v:' + v.id, f: v.fecha, m: totalVenta(v), txt: 'Venta del ' + fechaCorta(v.fecha) + (v.cliente ? ' · ' + v.cliente : '') + ' · ' + MEDIOS[v.medio]}))
+    .concat((S.movsCaja || []).filter(x => (x.medio === 'mp' || x.medio === 'transferencia') && (TIPOS_MOV[x.tipo] || ['', 0])[1] > 0)
+      .map(x => ({id: 'c:' + x.id, f: x.fecha, m: x.monto, txt: (TIPOS_MOV[x.tipo] || [''])[0] + ' del ' + fechaCorta(x.fecha) + (x.cliente ? ' · ' + x.cliente : '')})));
+  for (const m of filas) {
+    if (m.cta !== 'MP' || m.m <= 0 || m.c !== 'revisar') continue;
+    const c = cands.find(x => !usadas.has(x.id) && Math.abs(x.m - m.m) <= 1 && Math.abs(diasEntre(s2d(x.f), s2d(m.f))) <= 3);
+    if (c) { usadas.add(c.id); m.c = 'ventamp'; m.ref = c.id; m.d = c.txt; }
+  }
+}
+async function lectorExcel() {
+  if (window.XLSX) return window.XLSX;
+  await new Promise((ok, mal) => { const s = document.createElement('script'); s.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js'; s.onload = ok; s.onerror = mal; document.head.append(s); });
+  return window.XLSX;
+}
+async function subirExtractos(files) {
+  if (!files || !files.length) return;
+  let X; try { X = await lectorExcel(); } catch (e) { aviso('No se pudo abrir el lector de Excel. Revisá la conexión y probá de nuevo.', true); return; }
+  aviso('Leyendo ' + files.length + (files.length === 1 ? ' archivo…' : ' archivos…'));
+  const nuevos = [], noLeidos = [];
+  for (const f of files) {
+    try {
+      const wb = X.read(await f.arrayBuffer(), {type: 'array', cellDates: true});
+      const filas = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header: 1, raw: true, defval: ''});
+      const r = leerGalicia(filas) || leerMP(filas);
+      if (r && r.length) nuevos.push(...r); else noLeidos.push(f.name);
+    } catch (e) { noLeidos.push(f.name); }
+  }
+  // Lo que ya estaba no se vuelve a cargar: mismo id, o mismo día, monto y saldo en la misma cuenta.
+  const clave = m => [m.cta, m.f, Math.round(m.m * 100), isNaN(m.s) ? '' : Math.round(m.s * 100)].join('|');
+  const ids = new Set(BANCO.movs.map(m => m.id)), ya = new Set(BANCO.movs.filter(m => !isNaN(m.s)).map(clave));
+  const filas = nuevos.filter(m => { if (ids.has(m.id) || (!isNaN(m.s) && ya.has(clave(m)))) return false; ids.add(m.id); if (!isNaN(m.s)) ya.add(clave(m)); return true; });
+  marcarVentasMP(filas);
+  if (filas.length) {
+    try { await grabar(db.from('banco_movs').upsert(filas.map(m => ({id: m.id, cuenta: m.cta, fecha: m.f, descr: m.d, original: m.o, monto: m.m, cat: m.c, saldo: isNaN(m.s) ? null : m.s, ref: m.ref || null})), {onConflict: 'id', ignoreDuplicates: true})); } catch (e) { return; }
+    bancoCta = filas[0].cta;
+  }
+  await recargar();
+  const ok = filas.length ? 'Se cargaron ' + filas.length + ' movimientos nuevos.' : nuevos.length ? 'No había nada nuevo: esos movimientos ya estaban.' : '';
+  aviso((ok + (noLeidos.length ? ' No pude leer ' + noLeidos.join(', ') + ': mandáselo a Pablo.' : '')).trim(), !filas.length && noLeidos.length > 0);
+}
 function vBanco() {
-  const ms = BANCO.movs, meses = [...new Set(ms.map(m => m.f.slice(0, 7)))].sort();
+  const todos = BANCO.movs, ctas = Object.keys(CTAS);
+  const ms = todos.filter(m => m.cta === bancoCta), meses = [...new Set(ms.map(m => m.f.slice(0, 7)))].sort();
   const nomMes = k => MESES[Number(k.slice(5)) - 1].replace(/^./, c => c.toUpperCase());
   const suma = (c, mes) => ms.filter(m => m.c === c && (!mes || m.f.startsWith(mes))).reduce((t, m) => t + m.m, 0);
-  const costosMes = -suma('costos') / meses.length;
-  const rev = ms.filter(m => m.c === 'revisar'), hechas = rev.filter(m => S.banco[m.id]).length;
+  const costosMes = meses.length ? -suma('costos') / meses.length : 0;
+  const rev = ms.filter(m => m.c === 'revisar').reverse(), hechas = rev.filter(m => S.banco[m.id]).length;
   const btn = (m, v, txt) => `<button type="button" class="btn small" data-bclas="${m.id}" data-val="${v}" aria-pressed="${S.banco[m.id] === v}">${txt}</button>`;
-  return `<section class="card"><div class="spread"><h2>Banco</h2><span class="pill gray">${esc(BANCO.banco)} · ${esc(BANCO.cuenta)}</span></div>
-    <p class="muted">Movimientos reales del ${fechaLarga(s2d(BANCO.desde))} al ${fechaLarga(s2d(BANCO.hasta))}, del extracto que se bajó del homebanking. El sistema separa cada movimiento según qué es.</p>
+  const ultimo = k => { const xs = todos.filter(m => m.cta === k); return xs.length ? fechaCorta(xs[xs.length - 1].f) : 'nada todavía'; };
+  const ayudaRev = {CC: 'Plata que pasaste de esta cuenta a la caja de ahorro u otras transferencias. Algunas pueden ser del local y otras no.',
+    CA: 'Movimientos de la caja de ahorro que no son servicios ni transferencias desde la cuenta corriente.',
+    MP: 'Mercado Pago lo usás también para cosas tuyas. Lo que entró y no coincide con una venta del sistema, y todo lo que salió, queda acá para que marques si es del local.'}[bancoCta];
+  return `<section class="card"><h2>Banco</h2>
+    <p class="muted">Bajá el extracto del Galicia (cuenta corriente o caja de ahorro, en Excel) o el reporte de Mercado Pago y subilo acá. Podés subir varios archivos juntos y repetir días: lo que ya está no se duplica.</p>
+    <div class="row"><label class="btn primary" for="banco-subir">Subir movimientos</label><input type="file" id="banco-subir" multiple accept=".xlsx,.xls,.csv" class="sr"></div>
+    <p class="small muted">Último movimiento cargado: ${ctas.map(k => CTAS[k] + ' <b>' + ultimo(k) + '</b>').join(' · ')}.</p>
+    <div class="seg" style="margin-top:8px">${ctas.map(k => `<button type="button" data-bcta="${k}" aria-pressed="${bancoCta === k}">${CTAS[k]}</button>`).join('')}</div>
+  </section>
+  ${ms.length ? `<section class="card"><div class="spread"><h3>${CTAS[bancoCta]}</h3><span class="pill gray">del ${fechaLarga(s2d(ms[0].f))} al ${fechaLarga(s2d(ms[ms.length - 1].f))}</span></div>
+    <p class="muted">El sistema separa cada movimiento según qué es.</p>
     <div class="tablewrap"><table><thead><tr><th>Qué es</th>${meses.map(k => `<th class="num">${nomMes(k)}</th>`).join('')}<th class="num">Total</th><th>Para el sistema</th></tr></thead><tbody>
       ${CATB.filter(([c]) => ms.some(m => m.c === c)).map(([c, n, d, para]) => `<tr><td><b>${n}</b><div class="small muted">${d}</div></td>${meses.map(k => `<td class="num">${fmt(suma(c, k))}</td>`).join('')}<td class="num"><b>${fmt(suma(c))}</b></td><td class="small">${para}</td></tr>`).join('')}
     </tbody></table></div>
-    <div class="grid2">
-      <div class="note"><b>El banco y las tarjetas te cuestan unos ${fmt(costosMes)} por mes</b>, además de la comisión de cada venta, que ya viene descontada. Para saber cuánto se lleva la tarjeta en cada venta falta comparar con los cierres de lote del posnet.</div>
-      <div class="note warn"><b>Mercado Pago no pasa por esta cuenta:</b> va a tu cuenta de Mercado Pago. Más adelante la conectamos también.</div>
-    </div>
+    ${bancoCta === 'CC' ? `<div class="note"><b>El banco y las tarjetas te cuestan unos ${fmt(costosMes)} por mes</b>, además de la comisión de cada venta, que ya viene descontada.</div>` : ''}
   </section>
-  <section class="card"><div class="spread"><h3>Transferencias para revisar</h3><span class="pill ${hechas === rev.length ? '' : 'warn'}">${hechas} de ${rev.length} revisadas</span></div>
-    <p class="small muted">Plata que pasaste de esta cuenta a tu otra cuenta. Algunas pueden ser del local y otras no. Marcá cada una; queda guardado.</p>
-    <div class="tablewrap"><table><thead><tr><th>Fecha</th><th class="num">Monto</th><th>¿Es del local?</th></tr></thead><tbody>
-      ${rev.map(m => `<tr><td>${fechaLarga(s2d(m.f))}</td><td class="num">${fmt(-m.m)}</td><td><div class="row" style="gap:6px">${btn(m, 'local', 'Sí, del local')}${btn(m, 'no', 'No, era mía')}</div></td></tr>`).join('')}
+  ${rev.length ? `<section class="card"><div class="spread"><h3>Para revisar</h3><span class="pill ${hechas === rev.length ? '' : 'warn'}">${hechas} de ${rev.length} revisados</span></div>
+    <p class="small muted">${ayudaRev} Marcá cada uno; queda guardado.</p>
+    <div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Movimiento</th><th class="num">Monto</th><th>¿Es del local?</th></tr></thead><tbody>
+      ${rev.map(m => `<tr><td>${fechaLarga(s2d(m.f))}</td><td>${esc(m.d)}</td><td class="num">${fmt(m.m)}</td><td><div class="row" style="gap:6px">${btn(m, 'local', m.m > 0 ? 'Sí, del local' : 'Sí, pago del local')}${btn(m, 'no', 'No, era mío')}</div></td></tr>`).join('')}
     </tbody></table></div>
-  </section>
-  <section class="card"><h3>Copias</h3><p class="small muted">Los datos se guardan solos en la base. Si querés, podés bajar una copia de todo, o pasar acá lo que marcaste en el archivo anterior del sistema.</p>
-    <div class="row"><button type="button" class="btn small" id="copia-bajar">Bajar una copia de todo</button><label class="btn small" for="copia-subir">Pasar lo marcado en el archivo anterior</label><input type="file" id="copia-subir" accept=".json,application/json" class="sr"></div></section>
+  </section>` : ''}
   <section class="card"><details><summary><b>Ver los ${ms.length} movimientos</b></summary>
     <div class="tablewrap" style="margin-top:8px"><table><thead><tr><th>Fecha</th><th>Movimiento</th><th>Qué es</th><th class="num">Monto</th></tr></thead><tbody>
       ${[...ms].reverse().map(m => `<tr><td>${fechaCorta(m.f)}</td><td>${esc(m.d)}</td><td><span class="pill gray">${esc((CATB.find(x => x[0] === m.c) || [, ''])[1])}</span></td><td class="num">${fmt(m.m)}</td></tr>`).join('')}
-    </tbody></table></div></details></section>`;
+    </tbody></table></div></details></section>` : `<section class="card"><p class="empty">Todavía no hay movimientos de ${CTAS[bancoCta]}. Subí el archivo arriba.</p></section>`}
+  <section class="card"><h3>Copias</h3><p class="small muted">Los datos se guardan solos en la base. Si querés, podés bajar una copia de todo.</p>
+    <div class="row"><button type="button" class="btn small" id="copia-bajar">Bajar una copia de todo</button><label class="btn small" for="copia-subir">Pasar lo marcado en el archivo anterior</label><input type="file" id="copia-subir" accept=".json,application/json" class="sr"></div></section>`;
 }
 function vCompras() {
   const signo = f => f.tipo === 'NC' ? -1 : 1;
@@ -1334,6 +1494,7 @@ document.addEventListener('click', ev => {
   if (t.id === 'an-lleva') { const cod = $('#an-art').value; retiroMerca('analia', cod, S.arts[cod] ? S.arts[cod].costo : 0); return; }
   if (t.id === 'an-aportar') { const m = num($('#an-aporte').value); if (m > 0) anotarCuenta('analia', null, {fecha: d2s(HOY), detalle: 'Aporte de afuera', cargo: 0, pago: m}); return; }
   if (t.id === 'copia-bajar') { bajarCopia(); return; }
+  if (t.dataset.bcta) { bancoCta = t.dataset.bcta; render(); return; }
   if (t.dataset.bclas) { const id = t.dataset.bclas, v = S.banco[id] === t.dataset.val ? null : t.dataset.val; if (v) S.banco[id] = v; else delete S.banco[id]; render(); grabar(db.from('banco_movs').update({clasif: v}).eq('id', id)).catch(() => {}); return; }
 });
 document.addEventListener('input', ev => {
@@ -1354,6 +1515,7 @@ document.addEventListener('input', ev => {
 });
 document.addEventListener('change', ev => {
   const t = ev.target;
+  if (t.id === 'banco-subir') { subirExtractos([...t.files]); t.value = ''; return; }
   if (t.dataset.precio !== undefined) { renderCarrito(); return; }
   if (t.id === 'st-rubro') { stockFiltro.rubro = t.value; renderStock(); return; }
   if (t.id === 'st-temp') { stockFiltro.temp = t.value; renderStock(); return; }
