@@ -2,6 +2,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sistema del local · Sarkany Villa María</title>
 <meta name="claude:viewport-fit-sides" content="cover">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1E6A54">
+<link rel="icon" type="image/png" sizes="192x192" href="icono-192.png">
+<link rel="apple-touch-icon" href="icono-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
@@ -1414,10 +1418,16 @@ async function agregarFila(tabla, lista, fila) {
 }
 
 // ---------- Render y eventos ----------
+// Instalar como programa: Chrome avisa que se puede (beforeinstallprompt) y el botón «Instalar en esta PC» lo hace.
+let INSTALAR = null;
+const instalado = () => window.matchMedia('(display-mode: standalone)').matches;
+window.addEventListener('beforeinstallprompt', ev => { ev.preventDefault(); INSTALAR = ev; if (typeof render === 'function' && S) render(); });
+window.addEventListener('appinstalled', () => { INSTALAR = null; if (S) render(); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 function render() {
   if (!PERFIL || !S) { $('#tabs').innerHTML = ''; $('#usuario').innerHTML = ''; $('#view').innerHTML = vEntrada(); return; }
   $('#usuario').innerHTML = (PERFIL.rol === 'admin' ? `<div class="rol" role="group" aria-label="Qué vista usar"><button type="button" data-rol="analia" aria-pressed="${ROL === 'analia'}">${esc(PERFIL.nombre)}</button><button type="button" data-rol="empleada" aria-pressed="${ROL === 'empleada'}">Vista de Lia</button></div>` : `<span class="small">${esc(PERFIL.nombre)}</span>`)
-    + `<button type="button" class="btn small" id="salir">Salir</button>`;
+    + (INSTALAR && !instalado() ? `<button type="button" class="btn small primary" id="instalar">Instalar en esta PC</button>` : '') + `<button type="button" class="btn small" id="salir">Salir</button>`;
   const actual = vistaActual();
   $('#tabs').innerHTML = VISTAS.filter(v => v.roles.includes(ROL)).map(v => `<a href="#${v.id}" ${v.id === actual ? 'aria-current="page"' : ''}>${v.nombre}</a>`).join('');
   const html = {inicio: vInicio, vender: vVender, caja: vCaja, stock: vStock, temporada: vTemporada, compras: vCompras, banco: vBanco, gastos: vGastos, cuentas: vCuentas}[actual]();
@@ -1490,6 +1500,7 @@ document.addEventListener('click', ev => {
   }
   if (t.id === 'cancelar-venta') { carrito = []; pago = {medio: 'tarjeta', tarjeta: 'Visa', cuotas: 6, cupon: '', comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: '', reservar: false, resCliente: '', sena: '', senaMedio: 'efectivo', pagaAhora: '', pagaMedio: 'efectivo'}; renderCarrito(); renderResultados(); return; }
   if (t.id === 'confirmar') { confirmarVenta(); return; }
+  if (t.id === 'instalar') { if (INSTALAR) { INSTALAR.prompt(); INSTALAR.userChoice.then(r => { if (r.outcome === 'accepted') { INSTALAR = null; render(); aviso('Listo: quedó el ícono «Sistema del local» en el escritorio.'); } }); } return; }
   if (t.id === 'st-imprimir') { imprimirControl(); return; }
   if (t.id === 'otra') { ultimo = null; renderCarrito(); const b = $('#buscar'); if (b) { b.value = ''; b.focus(); } renderResultados(); return; }
   if (t.id === 'mov-agregar') { agregarMov(); return; }
