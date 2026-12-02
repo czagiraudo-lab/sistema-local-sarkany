@@ -95,6 +95,8 @@ label.ct-t .sis { font-weight: 700; font-size: 1rem; padding: 2px 0; }
 label.ct-t input { width: 100%; min-width: 0; margin: 0; border: 0; border-top: 1px dashed var(--line); border-radius: 0; text-align: center; font-size: 1rem; padding: 5px 0; background: transparent; color: var(--ink); box-shadow: none; }
 label.ct-t input:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 label.ct-t.dif { border-color: var(--warn); background: var(--warn-soft); }
+label.ct-t.ok { border-color: var(--accent); background: var(--accent-soft); }
+label.ct-t.ok input { font-weight: 700; color: var(--accent); }
 label.ct-t.dif .sis { text-decoration: line-through; color: var(--muted); font-weight: 400; }
 label.ct-t.dif input { font-weight: 700; color: var(--warn); }
 tr.ct-rub td { font-weight: 700; font-family: var(--font-display); padding-top: 14px; border-bottom: 2px solid var(--line); }
@@ -926,8 +928,8 @@ const gruposConteo = () => { const g = gruposTodos(); return conteo.claves.map(k
 function difsConteo() { return Object.entries(conteo.vals).map(([cod, v]) => ({cod, a: S.arts[cod], hay: v.hay})).filter(x => x.a && x.hay !== x.a.stock); }
 const faltanSobran = ds => [ds.reduce((s, x) => s + Math.max(0, x.a.stock - x.hay), 0), ds.reduce((s, x) => s + Math.max(0, x.hay - x.a.stock), 0)];
 function resumenConteo() {
-  const ds = difsConteo(), [f, so] = faltanSobran(ds);
-  return ds.length ? `<b>${ds.length}</b> ${ds.length === 1 ? 'talle' : 'talles'} con diferencia${f ? ` · ${f === 1 ? 'falta' : 'faltan'} <b>${f}</b>` : ''}${so ? ` · ${so === 1 ? 'sobra' : 'sobran'} <b>${so}</b>` : ''}` : 'Todavía no anotaste diferencias.';
+  const ds = difsConteo(), [f, so] = faltanSobran(ds), todos = gruposConteo().flat(), n = todos.filter(a => conteo.vals[a.cod]).length;
+  return `Contaste <b>${n}</b> de <b>${todos.length}</b> talles` + (ds.length ? ` · <b>${ds.length}</b> con diferencia${f ? ` (${f === 1 ? 'falta' : 'faltan'} <b>${f}</b>${so ? ', ' : ')'}` : ''}${so ? `${f ? '' : ' ('}${so === 1 ? 'sobra' : 'sobran'} <b>${so}</b>)` : ''}` : n ? ' · todo coincide' : '');
 }
 function vConteo() {
   const c = conteo, grupos = gruposConteo();
@@ -939,10 +941,10 @@ function vConteo() {
     if (c.imp && i === c.nImp) { cab = `<tr class="ct-rub"><td colspan="4">Llegó después de imprimir la hoja</td></tr>`; rubro = null; }
     if (a.rubro !== rubro) cab += `<tr class="ct-rub"><td colspan="4">${esc(a.rubro)}</td></tr>`; rubro = a.rubro;
     return cab + `<tr><td class="num"><b>${i + 1}</b></td><td class="fcell">${fotoDe(a)}</td><td><b>${esc(a.nombre)}</b> · ${esc(a.color)}<div class="small muted">${esc(nombreTemp(a.temp) || 'Sin temporada')}</div></td>
-      <td><div class="ct-ts">${ts.map(x => { const v = c.vals[x.cod], dif = v && v.hay !== x.stock; return `<label class="ct-t${dif ? ' dif' : ''}"><span class="tt">${esc(x.talle)}</span><span class="sis" title="Lo que dice el sistema">${x.stock}</span><input type="text" inputmode="numeric" autocomplete="off" maxlength="3" data-ct-cod="${esc(x.cod)}" value="${v ? v.hay : ''}" aria-label="${esc(a.nombre + ' ' + a.color + ', talle ' + x.talle)}: el sistema dice ${x.stock}; cuántos hay"></label>`; }).join('')}</div></td></tr>`;
+      <td><div class="ct-ts">${ts.map(x => { const v = c.vals[x.cod], dif = v && v.hay !== x.stock; return `<label class="ct-t${dif ? ' dif' : v ? ' ok' : ''}"><span class="tt">${esc(x.talle)}</span><span class="sis" title="Lo que dice el sistema">${x.stock}</span><input type="text" inputmode="numeric" autocomplete="off" maxlength="3" data-ct-cod="${esc(x.cod)}" value="${v ? v.hay : ''}" aria-label="${esc(a.nombre + ' ' + a.color + ', talle ' + x.talle)}: el sistema dice ${x.stock}; cuántos hay"></label>`; }).join('')}</div></td></tr>`;
   }).join('');
   return `<section class="card"><div class="spread"><h2>Control de stock</h2><span class="pill gray">${esc(c.que)} · ${grupos.length} artículos</span></div>
-    <p>El número de cada talle es lo que dice el sistema. <b>Si coincide, dejalo vacío.</b> Si no, escribí abajo lo que hay de verdad (0 si no hay ninguno).</p>
+    <p>El número de cada talle es lo que dice el sistema. Abajo <b>escribí siempre cuántos hay, aunque coincida</b> (0 si no hay ninguno). Lo que quede vacío no cuenta como contado y no se toca.</p>
     <p class="small muted">${c.imp ? `Mismo orden y N° que la hoja impresa el ${fechaCorta(c.imp)}: si contaste en el papel, pasá acá lo que anotaste. ` : 'Si contaste en la hoja impresa, pasá acá lo que anotaste. '}Con Enter pasás al talle siguiente. Lo que escribís queda guardado en esta compu: podés cortar y seguir después.</p>
     <div class="fields" style="max-width:420px"><div class="field"><label for="ct-fecha">Día que se contó</label><input type="date" id="ct-fecha" value="${c.fecha}" max="${d2s(HOY)}"></div></div>
     <div class="tablewrap"><table class="stock conteo"><thead><tr><th class="num">N°</th><th><span class="sr">Foto</span></th><th>Artículo</th><th>Talles: lo que dice el sistema y lo que hay</th></tr></thead><tbody>${filas}</tbody></table></div>
@@ -952,20 +954,23 @@ function vConteo() {
 }
 function vConteoRevisar(grupos) {
   const c = conteo, ds = difsConteo().sort((x, y) => x.a.nombre.localeCompare(y.a.nombre) || x.a.color.localeCompare(y.a.color) || ordT(x.a.talle) - ordT(y.a.talle)), [f, so] = faltanSobran(ds);
-  const un = grupos.flat().reduce((s, a) => s + (c.vals[a.cod] ? c.vals[a.cod].hay : a.stock), 0);
+  const todos = grupos.flat(), hechos = todos.filter(a => c.vals[a.cod]), falta = todos.length - hechos.length, un = hechos.reduce((s, a) => s + c.vals[a.cod].hay, 0);
+  const sinContar = grupos.filter(xs => xs.some(a => !c.vals[a.cod])), nom = xs => xs[0].nombre + ' ' + xs[0].color;
   const vf = ds.reduce((s, x) => s + (x.a.stock - x.hay) * x.a.costo, 0);
   const tabla = `<div class="tablewrap"><table><thead><tr><th>Artículo</th><th class="num">Decía el sistema</th><th class="num">Hay</th><th class="num">Diferencia</th></tr></thead><tbody>
     ${ds.map(x => { const d = x.hay - x.a.stock; return `<tr><td><b>${esc(x.a.nombre)}</b> · ${esc(x.a.color)}<div class="small muted">Talle ${esc(x.a.talle)}</div></td><td class="num">${x.a.stock}</td><td class="num"><b>${x.hay}</b></td><td class="num" style="color:${d < 0 ? 'var(--bad)' : 'var(--accent)'}">${d > 0 ? '+' + d : d}</td></tr>`; }).join('')}</tbody></table></div>`;
   return `<section class="card"><h2>Revisá antes de ajustar</h2>
-    <p>Contado el <b>${fechaLarga(s2d(c.fecha))}</b> · ${esc(c.que)} · ${grupos.length} artículos, ${un} unidades.</p>
-    ${ds.length ? tabla + `<p>${f ? `${f === 1 ? 'Falta' : 'Faltan'} <b>${f}</b> ${f === 1 ? 'unidad' : 'unidades'}` : ''}${f && so ? ' y ' : ''}${so ? `${f ? 's' : 'S'}${so === 1 ? 'obra' : 'obran'} <b>${so}</b>` : ''}${Math.abs(vf) >= 1 ? ` · al costo, ${vf > 0 ? 'faltan' : 'sobran'} ${fmt(Math.abs(vf))}` : ''}.</p>` : '<p class="big">Todo coincide con el sistema.</p>'}
+    <p>Contado el <b>${fechaLarga(s2d(c.fecha))}</b> · ${esc(c.que)} · contaste <b>${hechos.length}</b> de ${todos.length} talles (${un} ${un === 1 ? 'unidad' : 'unidades'}).</p>
+    ${falta ? `<div class="revisar" style="max-width:none;margin-bottom:10px"><b>${falta === 1 ? 'Queda 1 talle' : `Quedan ${falta} talles`} sin contar</b> (${sinContar.length === 1 ? '1 artículo' : sinContar.length + ' artículos'}${sinContar.length <= 8 ? ': ' + sinContar.map(xs => `${esc(nom(xs))} (N° ${grupos.indexOf(xs) + 1})`).join(', ') : ''}). ${hechos.length ? 'Ésos no se tocan ni quedan marcados como contados. Si los contaste, volvé al conteo y escribí el número.' : 'Escribí en cada talle cuántos hay.'}</div>` : ''}
+    ${!hechos.length ? '' : ds.length ? tabla + `<p>${f ? `${f === 1 ? 'Falta' : 'Faltan'} <b>${f}</b> ${f === 1 ? 'unidad' : 'unidades'}` : ''}${f && so ? ' y ' : ''}${so ? `${f ? 's' : 'S'}${so === 1 ? 'obra' : 'obran'} <b>${so}</b>` : ''}${Math.abs(vf) >= 1 ? ` · al costo, ${vf > 0 ? 'faltan' : 'sobran'} ${fmt(Math.abs(vf))}` : ''}.</p>` : '<p class="big">Todo lo que contaste coincide con el sistema.</p>'}
     ${c.nota.trim() ? `<p class="small"><b>Nota:</b> ${esc(c.nota)}</p>` : ''}
-    <p class="small muted">Al confirmar, el stock de ${ds.length ? 'esos talles pasa a ser lo que contaste, y los' : 'los'} ${grupos.length} artículos quedan marcados como contados el ${fechaCorta(c.fecha)}. Si alguno se vendió mientras contabas, ése no se toca y te avisa.</p>
-    <div class="row"><button type="button" class="btn primary" id="ct-confirmar">${ds.length ? 'Confirmar y ajustar el stock' : 'Confirmar: el stock está bien'}</button><button type="button" class="btn" id="ct-volver">Volver al conteo</button></div></section>`;
+    ${hechos.length ? `<p class="small muted">Al confirmar, ${ds.length ? 'el stock de los talles con diferencia pasa a ser lo que contaste, y ' : ''}los ${hechos.length} talles que contaste quedan marcados como contados el ${fechaCorta(c.fecha)}. Si alguno se vendió mientras contabas, ése no se toca y te avisa.</p>` : ''}
+    <div class="row">${hechos.length ? `<button type="button" class="btn primary" id="ct-confirmar">${ds.length ? 'Confirmar y ajustar el stock' : 'Confirmar: está todo bien'}</button>` : ''}<button type="button" class="btn" id="ct-volver">Volver al conteo</button></div></section>`;
 }
 async function confirmarConteo() {
   const c = conteo, arts = gruposConteo().flat();
-  const items = arts.map(a => { const v = c.vals[a.cod]; return v ? {cod: a.cod, antes: v.antes, hay: v.hay} : {cod: a.cod, antes: a.stock, hay: a.stock}; });
+  const items = arts.filter(a => c.vals[a.cod]).map(a => ({cod: a.cod, antes: c.vals[a.cod].antes, hay: c.vals[a.cod].hay}));
+  if (!items.length) { aviso('Todavía no escribiste ningún número.', true); return; }
   const b = $('#ct-confirmar'); if (b) { b.disabled = true; b.textContent = 'Ajustando…'; }
   let r; try { r = await grabar(db.rpc('ajustar_stock', {p_contado: c.fecha, p_que: c.que, p_nota: c.nota, p_items: items})); } catch (e) { return; }
   conteo = null; guardarConteo(); conteoHecho = r || {difs: [], omitidos: []};
@@ -1005,7 +1010,7 @@ document.addEventListener('input', ev => {
     const a = S.arts[t.dataset.ctCod]; if (!a) return;
     const v = t.value.trim();
     if (!/^\d+$/.test(v)) delete conteo.vals[a.cod]; else conteo.vals[a.cod] = {hay: Number(v), antes: a.stock};
-    t.closest('.ct-t').classList.toggle('dif', !!conteo.vals[a.cod] && conteo.vals[a.cod].hay !== a.stock);
+    const lb = t.closest('.ct-t'), vv = conteo.vals[a.cod]; lb.classList.toggle('dif', !!vv && vv.hay !== a.stock); lb.classList.toggle('ok', !!vv && vv.hay === a.stock);
     guardarConteo(); const r = $('#ct-resumen'); if (r) r.innerHTML = resumenConteo(); return;
   }
   if (t.id === 'ct-nota') { conteo.nota = t.value; guardarConteo(); }
@@ -1078,7 +1083,7 @@ function imprimirControl() {
 <div class="imp"><button onclick="window.print()">Imprimir</button> <button onclick="window.close()">Cerrar y volver al sistema</button> <span style="font-size:12px;color:#555">Esta hoja se abrió en una pestaña aparte: el sistema sigue abierto en la otra.</span></div>
 <div class="top"><div><h1>Control de stock · Sarkany Villa María</h1><div>${esc(DIAS[HOY.getDay()] + ' ' + fechaLarga(HOY))} · ${esc(filtros)} · ${n} artículos, ${un} unidades</div></div>
 <div class="firma">Contó: ____________________ &nbsp; Día: ___/___</div></div>
-<div class="ayuda">Para cada talle: el número grande es lo que dice el sistema. <b>Si coincide, no escribas nada.</b> Si no coincide, tachá el número y escribí en el casillero de abajo lo que hay de verdad. Si hay un talle que no figura, anotalo en «Otros talles» (por ejemplo: 38 → 1). Lo que está en el local y no aparece en la lista, al final. Después se carga en el sistema: Stock › «Controlar en pantalla», con el mismo N°.</div>
+<div class="ayuda">Para cada talle: el número grande es lo que dice el sistema. En el casillero de abajo <b>escribí siempre cuántos hay, aunque coincida</b> (0 si no hay ninguno): así queda claro que lo contaste. Si hay un talle que no figura, anotalo en «Otros talles» (por ejemplo: 38 → 1). Lo que está en el local y no aparece en la lista, al final. Después se carga en el sistema: Stock › «Controlar en pantalla», con el mismo N°.</div>
 <table><thead><tr><th>N°</th><th></th><th>Artículo</th><th>Talles: lo que dice el sistema y lo que hay</th><th>Otros talles / notas</th></tr></thead>
 <tbody>${filas}
 <tr class="rub"><td colspan="5">Está en el local y no figura en la lista (modelo, color, talle y cantidad)</td></tr>${blancos}</tbody></table>
