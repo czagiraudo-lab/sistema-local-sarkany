@@ -957,6 +957,15 @@ function vTemporada() {
   const stockT = Object.values(S.arts).filter(esTemp).reduce((s, x) => s + x.stock * x.costo, 0);
   const deuda = Math.max(0, facT - pagado);
   const plata = res - stockT + deuda;
+  const pDias = diasEntre(T.ini, HOY) + 1, pRest = Math.max(0, diasEntre(HOY, T.fin)), gRest = Math.max(0, e.gTot - g.total);
+  const xCosto = a.costo > 0 ? a.margen / a.costo : 0, costoRitmo = Math.min(stockT, a.costo * pRest / pDias);
+  const finRitmo = res + costoRitmo * xCosto - gRest, quedaRitmo = Math.max(0, stockT - costoRitmo), finTodo = res + stockT * xCosto - gRest;
+  const proy = pRest > 0 && a.costo > 0 ? `<h3 style="margin-top:18px">Cómo podría cerrar la temporada, al ${fechaLarga(T.fin)}</h3>
+    <div class="tablewrap"><table><tbody>
+      <tr><td>Si se sigue vendiendo al ritmo de estos ${pDias} días<div class="small muted">Quedarían ${fmt(quedaRitmo)} de mercadería sin vender (al costo), para liquidar o para stock viejo.</div></td><td class="num">${fmt(finRitmo)}</td></tr>
+      <tr><td>Si se vendiera toda la mercadería de la temporada a los precios de hoy<div class="small muted">Es el techo: con la liquidación da menos.</div></td><td class="num">${fmt(finTodo)}</td></tr>
+    </tbody></table></div>
+    <p class="small muted">Los dos números ya descuentan los gastos y sueldos de los ${pRest} días que faltan (unos ${fmt(gRest)}, estimados con el promedio de lo pagado). Diciembre suele vender más rápido que el promedio, así que lo real debería quedar entre los dos. Se actualiza solo todos los días.</p>` : '';
   const vieja = analizar(T.ini, HOY, x => !esTemp(x));
   const falta = faltaParaResultado(), completo = !falta.length;
   const bms = BANCO.movs.filter(m => m.cta === 'CC' && s2d(m.f) >= T.ini && s2d(m.f) <= HOY);
@@ -1012,7 +1021,7 @@ function vTemporada() {
       <tr class="total"><td>Resultado hasta hoy, ya cobrado tu sueldo</td><td class="num">${fmt(res)}</td></tr>
     </tbody></table></div>
     <div class="note ${res >= 0 ? '' : 'warn'}">${res >= 0 ? `Hasta hoy el local te pagó tu sueldo y además dejó ${fmt(res)}.` : `Hasta hoy faltan ${fmt(-res)} para cubrir todo, tu sueldo incluido. Es normal a mitad de temporada: el local está pagado hasta el ${fechaLarga(e.pagadoHasta)}.`}</div>
-    <p class="small muted">Esos ${fmt(res)} están así: ${fmt(plata)} en plata, más ${fmt(stockT)} en mercadería de la temporada guardada (al costo), menos ${fmt(deuda)} que falta pagarle a Sarkany. No es otro número: es el mismo resultado, mirado por dónde está.</p>` : pendiente}
+    <p class="small muted">Esos ${fmt(res)} están así: ${fmt(plata)} en plata, más ${fmt(stockT)} en mercadería de la temporada guardada (al costo), menos ${fmt(deuda)} que falta pagarle a Sarkany. No es otro número: es el mismo resultado, mirado por dónde está.</p>${proy}` : pendiente}
   </section>
   ${galicia}
   <div class="grid2" style="grid-template-columns: 1fr">
