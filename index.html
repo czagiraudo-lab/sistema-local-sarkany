@@ -927,7 +927,7 @@ function difsConteo() { return Object.entries(conteo.vals).map(([cod, v]) => ({c
 const faltanSobran = ds => [ds.reduce((s, x) => s + Math.max(0, x.a.stock - x.hay), 0), ds.reduce((s, x) => s + Math.max(0, x.hay - x.a.stock), 0)];
 function resumenConteo() {
   const ds = difsConteo(), [f, so] = faltanSobran(ds);
-  return ds.length ? `<b>${ds.length}</b> ${ds.length === 1 ? 'talle' : 'talles'} con diferencia${f ? ` · faltan <b>${f}</b>` : ''}${so ? ` · sobran <b>${so}</b>` : ''}` : 'Todavía no anotaste diferencias.';
+  return ds.length ? `<b>${ds.length}</b> ${ds.length === 1 ? 'talle' : 'talles'} con diferencia${f ? ` · ${f === 1 ? 'falta' : 'faltan'} <b>${f}</b>` : ''}${so ? ` · ${so === 1 ? 'sobra' : 'sobran'} <b>${so}</b>` : ''}` : 'Todavía no anotaste diferencias.';
 }
 function vConteo() {
   const c = conteo, grupos = gruposConteo();
@@ -958,7 +958,7 @@ function vConteoRevisar(grupos) {
     ${ds.map(x => { const d = x.hay - x.a.stock; return `<tr><td><b>${esc(x.a.nombre)}</b> · ${esc(x.a.color)}<div class="small muted">Talle ${esc(x.a.talle)}</div></td><td class="num">${x.a.stock}</td><td class="num"><b>${x.hay}</b></td><td class="num" style="color:${d < 0 ? 'var(--bad)' : 'var(--accent)'}">${d > 0 ? '+' + d : d}</td></tr>`; }).join('')}</tbody></table></div>`;
   return `<section class="card"><h2>Revisá antes de ajustar</h2>
     <p>Contado el <b>${fechaLarga(s2d(c.fecha))}</b> · ${esc(c.que)} · ${grupos.length} artículos, ${un} unidades.</p>
-    ${ds.length ? tabla + `<p>${f ? `Faltan <b>${f}</b> ${f === 1 ? 'unidad' : 'unidades'}` : ''}${f && so ? ' y ' : ''}${so ? `${f ? 's' : 'S'}obran <b>${so}</b>` : ''}${Math.abs(vf) >= 1 ? ` · al costo, ${vf > 0 ? 'faltan' : 'sobran'} ${fmt(Math.abs(vf))}` : ''}.</p>` : '<p class="big">Todo coincide con el sistema.</p>'}
+    ${ds.length ? tabla + `<p>${f ? `${f === 1 ? 'Falta' : 'Faltan'} <b>${f}</b> ${f === 1 ? 'unidad' : 'unidades'}` : ''}${f && so ? ' y ' : ''}${so ? `${f ? 's' : 'S'}${so === 1 ? 'obra' : 'obran'} <b>${so}</b>` : ''}${Math.abs(vf) >= 1 ? ` · al costo, ${vf > 0 ? 'faltan' : 'sobran'} ${fmt(Math.abs(vf))}` : ''}.</p>` : '<p class="big">Todo coincide con el sistema.</p>'}
     ${c.nota.trim() ? `<p class="small"><b>Nota:</b> ${esc(c.nota)}</p>` : ''}
     <p class="small muted">Al confirmar, el stock de ${ds.length ? 'esos talles pasa a ser lo que contaste, y los' : 'los'} ${grupos.length} artículos quedan marcados como contados el ${fechaCorta(c.fecha)}. Si alguno se vendió mientras contabas, ése no se toca y te avisa.</p>
     <div class="row"><button type="button" class="btn primary" id="ct-confirmar">${ds.length ? 'Confirmar y ajustar el stock' : 'Confirmar: el stock está bien'}</button><button type="button" class="btn" id="ct-volver">Volver al conteo</button></div></section>`;
@@ -970,13 +970,13 @@ async function confirmarConteo() {
   let r; try { r = await grabar(db.rpc('ajustar_stock', {p_contado: c.fecha, p_que: c.que, p_nota: c.nota, p_items: items})); } catch (e) { return; }
   conteo = null; guardarConteo(); conteoHecho = r || {difs: [], omitidos: []};
   await recargar(); window.scrollTo(0, 0);
-  aviso(conteoHecho.difs.length ? `Listo: se ajustaron ${conteoHecho.difs.length} talles.` : 'Listo: quedó anotado el control.');
+  aviso(conteoHecho.difs.length ? (conteoHecho.difs.length === 1 ? 'Listo: se ajustó 1 talle.' : `Listo: se ajustaron ${conteoHecho.difs.length} talles.`) : 'Listo: quedó anotado el control.');
 }
 function vHecho() {
   const r = conteoHecho; if (!r) return '';
   const om = r.omitidos || [];
-  return `<div class="revisar" style="max-width:none;background:var(--accent-soft);margin-bottom:10px"><b>Stock ajustado.</b> ${r.difs.length ? `Se corrigieron ${r.difs.length} ${r.difs.length === 1 ? 'talle' : 'talles'}.` : 'Todo coincidía.'}
-    ${om.length ? `<div style="margin-top:6px"><b>${om.length === 1 ? 'Uno no se tocó' : om.length + ' no se tocaron'}</b> porque se vendieron mientras contabas: ${om.map(o => esc(descCod(o.cod)) + ` (contaste ${o.hay}, el sistema dice ${o.ahora})`).join('; ')}. Fijate si están y corregilos con «Editar».</div>` : ''}
+  return `<div class="revisar" style="max-width:none;background:var(--accent-soft);margin-bottom:10px"><b>Stock ajustado.</b> ${r.difs.length ? (r.difs.length === 1 ? 'Se corrigió 1 talle.' : `Se corrigieron ${r.difs.length} talles.`) : 'Todo coincidía.'}
+    ${om.length ? `<div style="margin-top:6px"><b>${om.length === 1 ? 'Uno no se tocó' : om.length + ' no se tocaron'}</b> porque se ${om.length === 1 ? 'vendió' : 'vendieron'} mientras contabas: ${om.map(o => esc(descCod(o.cod)) + ` (contaste ${o.hay}, el sistema dice ${o.ahora})`).join('; ')}. Fijate si están y corregilos con «Editar».</div>` : ''}
     <div style="margin-top:6px"><button type="button" class="btn small" id="ct-ok">Listo</button></div></div>`;
 }
 function pendienteConteo() {
