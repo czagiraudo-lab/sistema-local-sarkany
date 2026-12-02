@@ -104,6 +104,10 @@ tr.ct-rub td { font-weight: 700; font-family: var(--font-display); padding-top: 
 .ct-hist { margin: 10px 0 0; } .ct-hist summary { cursor: pointer; font-size: .9rem; } .ct-hist .tablewrap { margin-top: 8px; }
 .minimo { color: var(--muted); }
 .minimo b { color: var(--ink); font-weight: 600; }
+.modal-fondo { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.42); display: flex; align-items: flex-start; justify-content: center; padding: 6vh 16px 16px; overflow-y: auto; }
+.modal { width: min(760px, 100%); box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+.modal-movs { max-height: 42vh; overflow-y: auto; }
+body.con-modal { overflow: hidden; }
 .pill.gray { background: color-mix(in srgb, var(--muted) 15%, transparent); color: var(--muted); }
 
 .bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; align-items: end; height: 120px; }
@@ -1657,7 +1661,7 @@ function vCuentas() {
   let cuerpo = '';
   if (ctaTab === 'clientes') {
     const cs = Object.entries(S.ctas.clientes).map(([n, m]) => ({n, s: saldo(m), m})).sort((a, b) => b.s - a.s);
-    if (!ctaCliente || !S.ctas.clientes[ctaCliente]) ctaCliente = cs[0] && cs[0].n;
+    if (ctaCliente && !S.ctas.clientes[ctaCliente]) ctaCliente = null;
     const m = S.ctas.clientes[ctaCliente] || [];
     const deben = cs.filter(c => c.s > 0.5), senados = cs.filter(c => c.s < -0.5).sort((a, b) => a.s - b.s), aldia = cs.filter(c => Math.abs(c.s) <= 0.5);
     const verCli = n => `<button type="button" class="btn small" data-cliente="${esc(n)}">Ver</button>`;
@@ -1669,12 +1673,14 @@ function vCuentas() {
       ${senados.map(c => { const rs = reservo(c.n); return `<tr><td>${esc(c.n)}${rs.length ? `<div class="small muted">Reservó ${rs.map(esc).join(', ')}</div>` : ''}</td><td class="num">${fmt(-c.s)}</td><td>${verCli(c.n)}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="empty">Nadie tiene seña a favor.</p>'}
       <p class="small muted">Es lo que dejaron de seña o entrega y todavía no usaron. Cuando se llevan lo reservado, se descuenta solo.</p></section>
       ${aldia.length ? `<section class="card"><h3>Al día</h3><div class="row" style="gap:6px">${aldia.map(c => `<button type="button" class="btn small" data-cliente="${esc(c.n)}">${esc(c.n)}</button>`).join('')}</div></section>` : ''}
-      ${ctaCliente ? `<section class="card"><h3>${esc(ctaCliente)}</h3>${tablaMovs(m)}
-      <h3 style="margin-top:16px">Anotar un pago de ${esc(ctaCliente)}</h3>
+      ${ctaCliente ? `<div class="modal-fondo"><section class="card modal" role="dialog" aria-modal="true" aria-labelledby="cli-titulo">
+      <div class="spread"><div><h3 id="cli-titulo">${esc(ctaCliente)}</h3><div class="small ${saldo(m) > 0.5 ? '' : 'muted'}">${saldo(m) > 0.5 ? 'Debe <b class="num">' + fmt(saldo(m)) + '</b>' : saldo(m) < -0.5 ? 'Tiene a favor <b class="num">' + fmt(-saldo(m)) + '</b>' : 'Está al día'}</div></div><button type="button" class="btn" id="cli-cerrar">Cerrar</button></div>
+      <div class="modal-movs">${tablaMovs(m)}</div>
+      <h3 style="margin-top:6px">Anotar un pago de ${esc(ctaCliente)}</h3>
       <div class="fields" style="align-items:end"><div class="field" style="max-width:200px"><label for="cli-pago">Cuánto paga</label><input id="cli-pago" type="text" inputmode="decimal" autocomplete="off" data-monto></div>
       <div class="field" style="max-width:200px"><label for="cli-medio">Cómo paga</label><select id="cli-medio">${Object.entries(MEDIOS_MOV).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></div>
       <div class="field" style="flex:0 0 auto"><button type="button" class="btn primary" id="cli-pagar">Anotar pago</button></div></div>
-      <p class="small muted">Se descuenta de lo que debe y entra en la caja de hoy con esa forma de pago, así la planilla cierra bien.</p></section>` : ''}`;
+      <p class="small muted">Se descuenta de lo que debe y entra en la caja de hoy con esa forma de pago, así la planilla cierra bien.</p></section></div>` : ''}`;
   } else if (ctaTab === 'empleada') {
     cuerpo = `<section class="card"><div class="spread"><h3>Cuenta de Lia</h3><span class="pill gray">Sólo la ves vos</span></div>
       <div><div class="label">Debe</div><div class="big num">${fmt(saldo(S.ctas.empleada))}</div></div>${tablaMovs(S.ctas.empleada)}
@@ -1712,6 +1718,11 @@ async function retiroMerca(quien, cod, precio) {
   try { const r = await grabar(db.from('cuentas').insert({tipo: quien, ...m}).select('id').single()); m.id = r.id; aviso('Anotado.'); } catch (e) {}
 }
 // Agrega un movimiento a una cuenta (cliente, empleada o Analía) y lo graba
+function cerrarCta() { ctaCliente = null; render(); }
+document.addEventListener('click', ev => { if (ev.target.classList && ev.target.classList.contains('modal-fondo')) cerrarCta(); });
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && ctaCliente && document.querySelector('.modal-fondo')) cerrarCta(); });
+window.addEventListener('hashchange', () => { if (ctaCliente) { ctaCliente = null; render(); } });
+new MutationObserver(() => document.body.classList.toggle('con-modal', !!document.querySelector('.modal-fondo'))).observe(document.body, {childList: true, subtree: true});
 async function pagarCuenta(b) {
   const m = num($('#cli-pago').value), md = $('#cli-medio').value, cli = ctaCliente;
   if (!(m > 0) || !cli) { aviso('Poné cuánto paga.', true); const i = $('#cli-pago'); if (i) i.focus(); return; }
@@ -1972,7 +1983,8 @@ document.addEventListener('click', ev => {
   }
   if (t.dataset.borrarGasto) { const i = S.gastos.findIndex(g => g.id === t.dataset.borrarGasto); if (i >= 0) { const [g] = S.gastos.splice(i, 1); render(); grabar(db.from('gastos').delete().eq('id', g.id)).catch(() => {}); } return; }
   if (t.dataset.cta) { ctaTab = t.dataset.cta; render(); return; }
-  if (t.dataset.cliente) { ctaCliente = t.dataset.cliente; render(); return; }
+  if (t.dataset.cliente) { ctaCliente = t.dataset.cliente; render(); setTimeout(() => { const i = $('#cli-pago'); if (i) i.focus(); }, 0); return; }
+  if (t.id === 'cli-cerrar') { cerrarCta(); return; }
   if (t.id === 'cli-pagar') { pagarCuenta(t); return; }
   if (t.id === 'emp-lleva') { retiroMerca('empleada', $('#emp-art').value, num($('#emp-precio').value)); return; }
   if (t.id === 'emp-pagar') { const m = num($('#emp-pago').value); if (m > 0) anotarCuenta('empleada', null, {fecha: d2s(HOY), detalle: 'Descontado del sueldo', cargo: 0, pago: m}); return; }
