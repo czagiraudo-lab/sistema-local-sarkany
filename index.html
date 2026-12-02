@@ -729,10 +729,9 @@ function vCaja() {
     </tbody></table></div>
     ${c.estado === 'dif' && c.posnet != null && Math.abs(c.posnet - e.tarjeta) >= 1 ? `<div class="note bad">El cierre del posnet tiene ${fmt(Math.abs(c.posnet - e.tarjeta))} ${c.posnet > e.tarjeta ? 'más' : 'menos'} que las ventas con tarjeta cargadas. ${c.posnet > e.tarjeta ? 'Seguramente falta registrar una venta.' : 'Revisá si alguna venta se cargó como tarjeta por error.'}</div>` : ''}
     <div class="row"><button type="button" class="btn primary" id="cerrar-caja">Cerrar la planilla del día</button>${c.estado ? `<span class="pill ${c.estado === 'ok' ? '' : 'bad'}">${c.estado === 'ok' ? 'Caja cerrada sin diferencias' : 'Cerrada con diferencia'}</span>` : ''}</div>
-    ${yaRetiro ? `<div class="note">Analía retiró ${fmt(yaRetiro)} y quedaron ${fmt(FONDO)} de cambio para el día siguiente. Lo retirado sigue siendo plata del local: pasa al efectivo guardado.</div>`
-      : admin && c.estado && c.efectivo > FONDO ? `<div class="row"><button type="button" class="btn" id="retiro">Retirar ${fmt(c.efectivo - FONDO)} y dejar ${fmt(FONDO)}</button><span class="small muted">Pasa al efectivo guardado del local.</span></div>` : ''}
+    ${yaRetiro ? `<div class="note">Analía retiró ${fmt(yaRetiro)} y quedaron ${fmt(FONDO)} de cambio para el día siguiente. </div>`
+      : admin && c.estado && c.efectivo > FONDO ? `<div class="row"><button type="button" class="btn" id="retiro">Retirar ${fmt(c.efectivo - FONDO)} y dejar ${fmt(FONDO)}</button><span class="small muted">Es la plata que te llevás del local.</span></div>` : ''}
   </section>
-  ${admin ? vGuardado() : ''}
   ${admin ? vDescuentos() + vAnuladas() : ''}
   <section class="card"><h3>Últimos cierres</h3><div class="tablewrap"><table><thead><tr><th>Día</th><th class="num">Cupones</th><th class="num">Transferencias</th><th class="num">Mercado Pago</th><th class="num">Efectivo contado</th><th class="num">Retirado</th><th>Estado</th></tr></thead><tbody>
     ${hist.map(([d, x]) => `<tr><td>${DIAS[s2d(d).getDay()]} ${fechaCorta(d)}</td><td class="num">${fmt(x.posnet || 0)}</td><td class="num">${fmt(x.transf || 0)}</td><td class="num">${fmt(x.mp || 0)}</td><td class="num">${fmt(x.efectivo || 0)}</td><td class="num">${fmt(S.retiros.filter(r => r.fecha === d).reduce((s, r) => s + r.monto, 0))}</td><td><span class="pill ${x.estado === 'ok' ? '' : 'bad'}">${x.estado === 'ok' ? 'Sin diferencias' : x.estado ? 'Con diferencia' : 'Sin terminar'}</span></td></tr>`).join('')}
