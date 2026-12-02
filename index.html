@@ -102,6 +102,8 @@ label.ct-t.dif input { font-weight: 700; color: var(--warn); }
 tr.ct-rub td { font-weight: 700; font-family: var(--font-display); padding-top: 14px; border-bottom: 2px solid var(--line); }
 .ct-barra { position: sticky; bottom: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--surface); border-top: 1px solid var(--line); padding: 10px 0; margin-top: 10px; z-index: 5; }
 .ct-hist { margin: 10px 0 0; } .ct-hist summary { cursor: pointer; font-size: .9rem; } .ct-hist .tablewrap { margin-top: 8px; }
+.minimo { color: var(--muted); }
+.minimo b { color: var(--ink); font-weight: 600; }
 .pill.gray { background: color-mix(in srgb, var(--muted) 15%, transparent); color: var(--muted); }
 
 .bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; align-items: end; height: 120px; }
@@ -235,6 +237,14 @@ const ordenTemp = (a, b) => { const r = t => t === T.cod ? 9e12 : iniTemp(t) ? i
 const fotoDe = a => a.foto ? `<img class="foto" src="${esc(a.foto)}" alt="" loading="lazy">` : '<span class="foto vacia" aria-hidden="true"></span>';
 const esTemp = a => a.temp === T.cod;
 function mesesEntre(a, b) { return (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth()) + (b.getDate() - a.getDate()) / 30; }
+// Lo menos que se puede cobrar sin perder plata, según el medio de pago (redondeado para arriba a $ 100).
+function pisoPrecio(a, medio = 'tarjeta', comp = 'B', cuotas = 1) {
+  if (!a || !(a.costo > 0)) return 0;
+  const c = esTemp(a) ? a.costo : costoAct(a);
+  const fee = medio === 'tarjeta' ? ARANCEL + (CF[cuotas] || 0) : medio === 'mp' ? MPFEE : 0;
+  const k = (comp === 'I' ? 1 : (1 - IIBB) / 1.21) - fee;
+  return k > 0 ? Math.ceil(c / k / 100) * 100 : 0;
+}
 function costoAct(a, d = HOY) { return a.costo * Math.pow(1 + IPC, Math.max(0, mesesEntre(s2d(a.base || a.ingreso), d))); }
 function sueldoAnalia(y, m) { return BASE.monto * Math.pow(1 + IPC, (y - BASE.y) * 12 + (m - BASE.m)); }
 
@@ -584,7 +594,7 @@ function renderResultados() {
   box.innerHTML = (q ? '' : '<p class="small muted">Algunos artículos con stock, de esta temporada y de stock viejo. Escribí para buscar otros.</p>') + gs.map(arts => {
     const a = arts[0], vieja = !esTemp(a);
     const pr = a.precio ? `<span class="small muted">Precio</span> <b class="num">${fmt(a.precio)}</b>${a.ef ? ` <span class="small muted">· Efectivo</span> <b class="num">${fmt(a.ef)}</b>` : ''}` : '<span class="pill warn">Sin precio: preguntale a Analía</span>';
-    const precio = vieja ? `${a.temp === 'ART' ? '<span class="pill gray">Artesanales</span>' : `<span class="pill warn">Stock viejo · ${esc(nombreTemp(a.temp))}</span>`} ${pr}${a.precio ? ` <span class="small">· No vender por debajo de <b class="num">${fmt(costoAct(a))}</b></span>` : ''}` : pr;
+    const precio = vieja ? `${a.temp === 'ART' ? '<span class="pill gray">Artesanales</span>' : `<span class="pill warn">Stock viejo · ${esc(nombreTemp(a.temp))}</span>`} ${pr}${a.precio ? ` <span class="small">· No vender por debajo de <b class="num">${fmt(pisoPrecio(a))}</b></span>` : ''}` : pr;
     return `<div class="prod con-foto">${fotoDe(a)}<div class="prod-info"><div class="spread"><div><b>${esc(a.nombre)}</b> · ${esc(a.color)} <span class="pill gray">${esc(a.rubro)}</span></div><div class="row">${precio}${webTxt(a)}</div></div>
       <div class="talles">${arts.map(x => { const enCarrito = carrito.filter(c => c.cod === x.cod && !c.reserva).length, res = reservadas(x.cod); const quedan = x.stock - res - enCarrito; return `<button type="button" class="talle" data-add="${x.cod}" ${quedan <= 0 ? 'disabled' : ''} aria-label="Agregar talle ${esc(x.talle)}"><b>${esc(x.talle)}</b><small>${quedan <= 0 ? (res ? 'reservado' : 'sin stock') : quedan + ' en stock'}${res && quedan > 0 ? ' · ' + res + ' reserv.' : ''}</small></button>`; }).join('')}</div></div></div>`;
   }).join('');
@@ -597,8 +607,8 @@ function renderCarrito() {
   if (!carrito.length) { box.innerHTML = '<h3>Venta</h3><p class="empty">Elegí un talle para agregar el artículo a la venta.</p>'; return; }
   const total = carrito.reduce((s, c) => s + Number(c.precio || 0), 0);
   const lineas = carrito.map((c, i) => {
-    const a = S.arts[c.cod], vieja = !esTemp(a), piso = costoAct(a);
-    const aviso = vieja && Number(c.precio) < piso ? `<div class="small" style="color:var(--bad)">Está por debajo del mínimo de ${fmt(piso)}</div>` : vieja ? `<div class="small muted">Mínimo ${fmt(piso)}</div>` : a.precio ? `<div class="small muted">Precio ${fmt(a.precio)}${a.ef ? ' · Efectivo ' + fmt(a.ef) : ''}</div>` : '<div class="small muted">Sin precio en la lista</div>';
+    const a = S.arts[c.cod], vieja = !esTemp(a), piso = pisoPrecio(a, pago.medio, pago.comp, pago.cuotas);
+    const aviso = piso && Number(c.precio) > 0 && Number(c.precio) < piso ? `<div class="small" style="color:var(--bad)">Así se pierde plata: ${pago.medio === 'tarjeta' && pago.cuotas > 1 ? 'en ' + pago.cuotas + ' cuotas' : 'con este medio de pago'} no bajes de ${fmt(piso)}</div>` : vieja ? `<div class="small muted">Mínimo ${fmt(piso)}</div>` : a.precio ? `<div class="small muted">Precio ${fmt(a.precio)}${a.ef ? ' · Efectivo ' + fmt(a.ef) : ''}</div>` : '<div class="small muted">Sin precio en la lista</div>';
     return `<div class="line"><div><b>${esc(a.nombre)}</b> · ${esc(a.color)} · talle ${esc(a.talle)}<div class="cod">${a.cod}</div></div>
       <div class="field"><label for="precio-${i}" class="small">Precio</label><input id="precio-${i}" type="text" inputmode="decimal" autocomplete="off" data-monto data-precio="${i}" value="${c.precio === '' || c.precio == null ? '' : fmtIn(c.precio)}">${aviso}${webLinea(c, i)}${promoGen(c, i)}${efTarjeta(c, i)}${enDescuento(c) ? `<div class="small" style="color:var(--warn)">${fmt(refPrecio(a, pago.medio) - c.precio)} menos que ${pago.medio === 'efectivo' && a.ef > 0 ? 'el precio de efectivo' : 'la lista'}</div>` : ''}</div>
       <button type="button" class="btn small" data-quitar="${i}" aria-label="Quitar">Quitar</button></div>`;
@@ -817,7 +827,7 @@ function vStock() {
   const an = ROL === 'analia';
   const op = (v, t) => `<option value="${v}" ${stockFiltro.temp === v ? 'selected' : ''}>${esc(t)}</option>`;
   return `${an ? vHecho() + pendienteConteo() : ''}<section class="card"><h2>Stock</h2>
-    <p class="small muted">Cargado de los Excel de Analía del 30 de noviembre (stock, STOCK - VARIOS e INDUMENTARIA), con las fotos. «Lista web» es el precio normal de la tienda online de Sarkany («Lista web Sofía», el de Sofía Sarkany) y «Promo hoy», lo que cobran hoy con descuento; se actualizan solos todos los días${webFecha()}.${an ? ' El costo sale de la factura de Sarkany cuando la hay; si no, está estimado a partir del precio.' : ''}</p>
+    <p class="small muted">Cargado de los Excel de Analía del 30 de noviembre (stock, STOCK - VARIOS e INDUMENTARIA), con las fotos. «Lista web» es el precio normal de la tienda online de Sarkany («Lista web Sofía», el de Sofía Sarkany) y «Promo hoy», lo que cobran hoy con descuento; se actualizan solos todos los días${webFecha()}. «No bajar de» es lo menos que se puede cobrar con tarjeta en un pago sin perder plata: cubre lo que costó, el IVA, Ingresos Brutos y la comisión. En cuotas el mínimo sube; al vender, el sistema avisa si un precio queda por debajo.${an ? ' El costo sale de la factura de Sarkany cuando la hay; si no, está estimado a partir del precio.' : ''}</p>
     <div class="fields">
       <div class="field"><label for="st-q">Buscar</label><input id="st-q" type="search" value="${esc(stockFiltro.q)}" placeholder="Modelo o color"></div>
       <div class="field"><label for="st-rubro">Rubro</label><select id="st-rubro"><option value="">Todos</option>${rubros.map(r => `<option ${stockFiltro.rubro === r ? 'selected' : ''}>${r}</option>`).join('')}</select></div>
@@ -1108,10 +1118,25 @@ function renderStock() {
     const meses = a.sk || iniTemp(a.temp) ? Math.max(0, Math.round(mesesEntre(s2d(a.ingreso), HOY))) + ' meses' : '—';
     return `<tr><td class="fcell">${fotoDe(a)}</td><td><b>${esc(a.nombre)}</b> · ${esc(a.color)}<div class="row small" style="gap:6px;margin-top:3px">${vieja ? `<span class="pill warn">${esc(nombreTemp(a.temp))}</span>` : `<span class="pill gray">${esc(T.nombre)}</span>`}<span class="muted">${esc(a.rubro)}</span>${an && xs.some(x => x.controlado) ? `<span class="muted">· contado el ${fechaCorta(xs.map(x => x.controlado).filter(Boolean).sort().pop())}</span>` : ''}${an ? `<button type="button" class="btn small" data-editar-art="${esc(claveArt(a))}" aria-label="Editar ${esc(a.nombre + ' ' + a.color)}">${stockEdit === claveArt(a) ? 'Cerrar' : 'Editar'}</button>` : ''}</div>${an && a.obs && a.obs.length ? `<div class="revisar small"><b>Revisar:</b> ${a.obs.map(esc).join('. ')}.<div class="cod">Venía del Excel: ${esc(a.hoja)}</div></div>` : ''}</td>
     <td><div class="tls">${talles}</div></td><td class="num">${st === 0 ? '<span class="muted">0</span>' : st}</td>
-    <td class="num">${a.precio ? fmt(a.precio) : '<span class="muted">Sin precio</span>'}${webDe(a) ? `${webStock(webDe(a))}${an && difWeb(a) ? `<div class="small" style="color:var(--warn)">La lista de la web es otra</div>` : ''}` : ''}${a.ef ? `<div class="small muted">Efectivo ${fmt(a.ef)}</div>` : ''}${vieja && a.precio ? `<div class="small muted">Mínimo ${fmt(costoAct(a))}</div>` : ''}</td>${an ? `<td class="num">${a.costo ? fmt(a.costo) : '—'}<div class="small muted">${a.costoEst ? 'estimado' : 'de la factura'}</div></td><td class="num">${meses}</td>` : ''}</tr>${an && stockEdit === claveArt(a) ? formEdit(xs) : ''}`; }).join('')}
+    <td class="num">${a.precio ? fmt(a.precio) : '<span class="muted">Sin precio</span>'}${webDe(a) ? `${webStock(webDe(a))}${an && difWeb(a) ? `<div class="small" style="color:var(--warn)">La lista de la web es otra</div>` : ''}` : ''}${a.ef ? `<div class="small muted">Efectivo ${fmt(a.ef)}</div>` : ''}${a.costo > 0 ? `<div class="small minimo">No bajar de <b>${fmt(pisoPrecio(a))}</b></div>${an ? `<div class="small muted">3 cuotas ${fmt(pisoPrecio(a, 'tarjeta', 'B', 3))} · 6 cuotas ${fmt(pisoPrecio(a, 'tarjeta', 'B', 6))} · efectivo ${fmt(pisoPrecio(a, 'efectivo', 'I'))}</div>` : ''}` : ''}</td>${an ? `<td class="num">${a.costo ? fmt(a.costo) : '—'}<div class="small muted">${a.costoEst ? 'estimado' : 'de la factura'}</div></td><td class="num">${meses}</td>` : ''}</tr>${an && stockEdit === claveArt(a) ? formEdit(xs) : ''}`; }).join('')}
   </tbody></table></div>`;
 }
 
+let LIQ = null;
+const pctLiq = () => { const p = Number(localStorage.getItem('liq-pct')); return localStorage.getItem('liq-pct') !== null && p >= 0 && p <= 95 ? p : 50; };
+const liqGana = p => LIQ.listaQueda * (1 - p / 100) * LIQ.rNeto - LIQ.quedaRitmo;
+const liqFin = p => LIQ.finRitmo + liqGana(p);
+function liqTxt(p) {
+  const g = liqGana(p);
+  return `Esos ${fmt(LIQ.quedaRitmo)} se venderían por ${fmt(LIQ.listaQueda * (1 - p / 100))}: ${Math.abs(g) < 1000 ? 'quedan iguales' : g > 0 ? 'dejan ' + fmt(g) + ' más' : 'se pierden ' + fmt(-g)}. Hasta ${LIQ.pctEq} % de descuento no se pierde plata; más que eso, sí.`;
+}
+document.addEventListener('input', e => {
+  if (e.target.id !== 'liq-pct' || !LIQ) return;
+  const v = e.target.value.trim(), p = Number(v);
+  if (v === '' || !(p >= 0 && p <= 95)) return;
+  localStorage.setItem('liq-pct', String(p));
+  $('#liq-res').textContent = fmt(liqFin(p)); $('#liq-txt').textContent = liqTxt(p);
+});
 function vTemporada() {
   const e = estadoTemporada(), a = e.a, g = gastosRango(T.ini, HOY), res = a.margen - g.total;
   const facT = S.facturas.reduce((s, f) => s + (f.tipo === 'NC' ? -1 : 1) * f.items.filter(i => S.arts[i.cod] && esTemp(S.arts[i.cod])).reduce((t, i) => t + i.pu * i.cant * (1 - f.desc), 0), 0);
@@ -1122,9 +1147,14 @@ function vTemporada() {
   const pDias = diasEntre(T.ini, HOY) + 1, pRest = Math.max(0, diasEntre(HOY, T.fin)), gRest = Math.max(0, e.gTot - g.total);
   const xCosto = a.costo > 0 ? a.margen / a.costo : 0, costoRitmo = Math.min(stockT, a.costo * pRest / pDias);
   const finRitmo = res + costoRitmo * xCosto - gRest, quedaRitmo = Math.max(0, stockT - costoRitmo), finTodo = res + stockT * xCosto - gRest;
+  const listaT = Object.values(S.arts).filter(esTemp).reduce((s, x) => s + x.stock * (x.precio || 0), 0), rNeto = a.ventas > 0 ? (a.neto - a.comis - a.iibb) / a.ventas : 0;
+  const listaQueda = stockT > 0 ? listaT * quedaRitmo / stockT : 0;
+  LIQ = {finRitmo, quedaRitmo, listaQueda, rNeto, pctEq: listaQueda * rNeto > quedaRitmo ? Math.floor((1 - quedaRitmo / (listaQueda * rNeto)) * 100) : 0};
+  const pLiq = pctLiq();
   const proy = pRest > 0 && a.costo > 0 ? `<h3 style="margin-top:18px">Cómo podría cerrar la temporada, al ${fechaLarga(T.fin)}</h3>
     <div class="tablewrap"><table><tbody>
       <tr><td>Si se sigue vendiendo al ritmo de estos ${pDias} días<div class="small muted">Quedarían ${fmt(quedaRitmo)} de mercadería sin vender (al costo), para liquidar o para stock viejo.</div></td><td class="num">${fmt(finRitmo)}</td></tr>
+      ${LIQ.listaQueda > 0 ? `<tr><td>Y si lo que sobra se liquida con <input id="liq-pct" type="number" min="0" max="95" step="5" inputmode="numeric" value="${pLiq}" aria-label="Descuento de la liquidación, en %" style="width:70px"> % de descuento<div class="small muted" id="liq-txt">${liqTxt(pLiq)}</div></td><td class="num" id="liq-res">${fmt(liqFin(pLiq))}</td></tr>` : ''}
       <tr><td>Si se vendiera toda la mercadería de la temporada a los precios de hoy<div class="small muted">Es el techo: con la liquidación da menos.</div></td><td class="num">${fmt(finTodo)}</td></tr>
     </tbody></table></div>
     <p class="small muted">Los dos números ya descuentan los gastos y sueldos de los ${pRest} días que faltan (unos ${fmt(gRest)}, estimados con el promedio de lo pagado). Diciembre suele vender más rápido que el promedio, así que lo real debería quedar entre los dos. Se actualiza solo todos los días.</p>` : '';
