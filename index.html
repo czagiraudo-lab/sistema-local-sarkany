@@ -790,6 +790,7 @@ function vStock() {
       <div class="field"><label for="st-q">Buscar</label><input id="st-q" type="search" value="${esc(stockFiltro.q)}" placeholder="Modelo o color"></div>
       <div class="field"><label for="st-rubro">Rubro</label><select id="st-rubro"><option value="">Todos</option>${rubros.map(r => `<option ${stockFiltro.rubro === r ? 'selected' : ''}>${r}</option>`).join('')}</select></div>
       <div class="field"><label for="st-temp">Temporada</label><select id="st-temp">${op('', 'Todas')}${op('t', T.nombre)}${op('v', 'Todo el stock viejo')}${temps.filter(t => t !== T.cod).map(t => op('T:' + t, nombreTemp(t))).join('')}${an ? op('r', 'Para revisar') + op('w', 'Precio distinto a la web') : ''}</select></div>
+      <div class="field" style="align-self:end;flex:0 0 auto"><button type="button" class="btn" id="st-imprimir">Imprimir para controlar</button></div>
     </div>
     <div id="stock-tabla"></div></section>`;
 }
@@ -850,8 +851,7 @@ const webNom = w => w && w.t === 'sofia' ? 'Web Sofía' : 'Web';
 const difWeb = a => { const w = webDe(a); return !!(w && w.lista > 0 && (!a.precio || Math.abs(w.lista - a.precio) >= 1)); };
 const webTxt = a => { const w = webDe(a); if (!w) return ''; return ` <span class="small muted">· ${w.lista > 0 ? 'Lista ' + webEt(w) : 'En la ' + webEt(w)}</span> <b class="num">${fmt(w.lista > 0 ? w.lista : w.precio)}</b>${enPromo(w) ? ` <span class="small" style="color:var(--warn)">· Promo hoy ${fmt(w.precio)} (−${pctPromo(w)} %)</span>` : ''}`; };
 function webFecha() { const fs = Object.values((S && S.web) || {}).map(w => w.f).filter(Boolean).sort(); if (!fs.length) return ''; const d = new Date(fs[fs.length - 1]); return ' (última vez: ' + fechaCorta(d2s(d)) + ' a las ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ')'; }
-function renderStock() {
-  const box = $('#stock-tabla'); if (!box) return;
+function listaStock() {
   const q = stockFiltro.q.trim().toLowerCase(), ft = stockFiltro.temp, an = ROL === 'analia';
   const g = {};
   for (const a of Object.values(S.arts)) {
@@ -863,6 +863,76 @@ function renderStock() {
   }
   const lista = Object.values(g).filter(xs => q || ft === 'r' || xs.some(a => a.stock > 0))
     .sort((x, y) => (an ? (y[0].obs && y[0].obs.length ? 1 : 0) - (x[0].obs && x[0].obs.length ? 1 : 0) : 0) || ordenTemp(x[0].temp, y[0].temp) || x[0].nombre.localeCompare(y[0].nombre) || x[0].color.localeCompare(y[0].color));
+  return {g, lista};
+}
+function imprimirControl() {
+  const {lista} = listaStock();
+  if (!lista.length) { aviso('No hay artículos para imprimir con estos filtros.', true); return; }
+  const RUB = ['Calzado', 'Zapatillas', 'Carteras', 'Ropa', 'Accesorios', 'Perfumes'], ordR = r => { const i = RUB.indexOf(r); return i < 0 ? 99 : i; };
+  const xs = lista.slice().sort((x, y) => ordR(x[0].rubro) - ordR(y[0].rubro) || ordenTemp(x[0].temp, y[0].temp) || x[0].nombre.localeCompare(y[0].nombre) || x[0].color.localeCompare(y[0].color));
+  const selT = $('#st-temp');
+  const filtros = [stockFiltro.rubro, (selT && stockFiltro.temp ? selT.selectedOptions[0].textContent : ''), stockFiltro.q ? '«' + stockFiltro.q + '»' : ''].filter(Boolean).join(' · ') || 'Todo el stock';
+  let n = 0, rubro = null, un = 0;
+  const filas = xs.map(arts => {
+    const a = arts[0], ts = [...arts].sort((p, q) => ordT(p.talle) - ordT(q.talle));
+    n++; un += ts.reduce((s, x) => s + x.stock, 0);
+    const cab = a.rubro !== rubro ? `<tr class="rub"><td colspan="5">${esc(a.rubro)}</td></tr>` : ''; rubro = a.rubro;
+    const pre = a.talle && a.cod.endsWith(a.talle) ? a.cod.slice(0, a.cod.length - a.talle.length) : a.cod;
+    return cab + `<tr><td class="n">${n}</td><td class="f">${a.foto ? `<img src="${esc(a.foto)}" alt="">` : ''}</td>
+      <td class="art"><b>${esc(a.nombre)}</b> · ${esc(a.color)}<div class="m">${esc(nombreTemp(a.temp) || 'Sin temporada')} · ${esc(pre)}</div></td>
+      <td class="ts">${ts.map(x => `<div class="t"><div class="tt">${esc(x.talle)}</div><div class="hay">${x.stock}</div><div class="box"></div></div>`).join('')}</td>
+      <td class="otros"></td></tr>`;
+  }).join('');
+  const blancos = Array.from({length: 8}, () => '<tr class="bl"><td></td><td></td><td></td><td></td><td></td></tr>').join('');
+  const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Control de stock ${fechaCorta(d2s(HOY))}</title>
+<base href="${location.origin + location.pathname}">
+<style>
+  @page { size: A4; margin: 10mm; }
+  * { box-sizing: border-box; }
+  body { font: 11px/1.3 Arial, Helvetica, sans-serif; color: #000; margin: 0; }
+  h1 { font-size: 16px; margin: 0 0 2px; }
+  .top { display: flex; justify-content: space-between; gap: 16px; align-items: flex-end; margin-bottom: 6px; }
+  .firma { white-space: nowrap; font-size: 12px; }
+  .ayuda { border: 1px solid #000; padding: 5px 8px; margin: 0 0 8px; font-size: 11px; }
+  table { width: 100%; border-collapse: collapse; }
+  thead { display: table-header-group; }
+  th { text-align: left; font-size: 10px; border-bottom: 1.5px solid #000; padding: 3px 4px; }
+  td { border-bottom: 1px solid #999; padding: 3px 4px; vertical-align: middle; }
+  tr { page-break-inside: avoid; break-inside: avoid; }
+  tr.rub td { font-weight: bold; font-size: 13px; border-bottom: 1.5px solid #000; padding-top: 10px; }
+  td.n { width: 26px; font-weight: bold; text-align: right; }
+  td.f { width: 46px; } td.f img { width: 42px; height: 42px; object-fit: cover; display: block; }
+  td.art { width: 150px; } .m { color: #444; font-size: 9px; }
+  td.ts { padding: 3px 2px; }
+  .t { display: inline-block; width: 34px; margin: 0 2px 2px 0; text-align: center; border: 1px solid #000; vertical-align: top; }
+  .tt { font-size: 9px; background: #e6e6e6; border-bottom: 1px solid #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .hay { font-size: 13px; font-weight: bold; padding: 1px 0; border-bottom: 1px solid #000; }
+  .box { height: 20px; }
+  td.otros { width: 110px; border-left: 1px solid #999; }
+  tr.bl td { height: 30px; }
+  .pie { margin-top: 8px; font-size: 10px; color: #444; }
+  @media screen { body { max-width: 800px; margin: 16px auto; } .imp { position: sticky; top: 0; background: #fff; padding: 8px 0; } .imp button { font-size: 15px; padding: 8px 16px; } }
+  @media print { .imp { display: none; } }
+</style></head><body>
+<div class="imp"><button onclick="window.print()">Imprimir</button></div>
+<div class="top"><div><h1>Control de stock · Sarkany Villa María</h1><div>${esc(DIAS[HOY.getDay()] + ' ' + fechaLarga(HOY))} · ${esc(filtros)} · ${n} artículos, ${un} unidades</div></div>
+<div class="firma">Contó: ____________________ &nbsp; Día: ___/___</div></div>
+<div class="ayuda">Para cada talle: el número grande es lo que dice el sistema. <b>Si coincide, no escribas nada.</b> Si no coincide, tachá el número y escribí en el casillero de abajo lo que hay de verdad. Si hay un talle que no figura, anotalo en «Otros talles» (por ejemplo: 38 → 1). Lo que está en el local y no aparece en la lista, al final.</div>
+<table><thead><tr><th>N°</th><th></th><th>Artículo</th><th>Talles: lo que dice el sistema y lo que hay</th><th>Otros talles / notas</th></tr></thead>
+<tbody>${filas}
+<tr class="rub"><td colspan="5">Está en el local y no figura en la lista (modelo, color, talle y cantidad)</td></tr>${blancos}</tbody></table>
+<div class="pie">Impreso desde el sistema del local el ${fechaCorta(d2s(HOY))} a las ${horaAhora()}. Si se vende algo mientras contás, anotalo al lado.</div>
+</body></html>`;
+  const w = window.open('', '_blank');
+  if (!w) { aviso('El navegador no dejó abrir la hoja. Permití las ventanas emergentes para esta página.', true); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+  const listo = () => { try { w.focus(); w.print(); } catch (e) {} };
+  const imgs = [...w.document.images]; let faltan = imgs.filter(i => !i.complete).length;
+  if (!faltan) setTimeout(listo, 300); else { const uno = () => { if (--faltan <= 0) setTimeout(listo, 300); }; imgs.forEach(i => { if (!i.complete) { i.onload = uno; i.onerror = uno; } }); setTimeout(() => { if (faltan > 0) { faltan = 0; listo(); } }, 8000); }
+}
+function renderStock() {
+  const box = $('#stock-tabla'); if (!box) return;
+  const ft = stockFiltro.temp, an = ROL === 'analia', {g, lista} = listaStock();
   const un = lista.reduce((s, xs) => s + xs.reduce((t, a) => t + a.stock, 0), 0), val = lista.reduce((s, xs) => s + xs.reduce((t, a) => t + a.stock * a.costo, 0), 0);
   const nRev = Object.values(g).filter(xs => xs[0].obs && xs[0].obs.length).length;
   box.innerHTML = `<div class="row small"><span><b class="num">${un}</b> unidades en <b class="num">${lista.length}</b> artículos</span>${an ? `<span class="muted">·</span><span>Valen <b class="num">${fmt(val)}</b> al costo</span>${nRev && ft !== 'r' ? `<span class="muted">·</span><span><b>${nRev}</b> para revisar: tocá «Editar» para corregirlos</span>` : ''}` : ''}</div>
@@ -1420,6 +1490,7 @@ document.addEventListener('click', ev => {
   }
   if (t.id === 'cancelar-venta') { carrito = []; pago = {medio: 'tarjeta', tarjeta: 'Visa', cuotas: 6, cupon: '', comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: '', reservar: false, resCliente: '', sena: '', senaMedio: 'efectivo', pagaAhora: '', pagaMedio: 'efectivo'}; renderCarrito(); renderResultados(); return; }
   if (t.id === 'confirmar') { confirmarVenta(); return; }
+  if (t.id === 'st-imprimir') { imprimirControl(); return; }
   if (t.id === 'otra') { ultimo = null; renderCarrito(); const b = $('#buscar'); if (b) { b.value = ''; b.focus(); } renderResultados(); return; }
   if (t.id === 'mov-agregar') { agregarMov(); return; }
   if (t.id === 'reservar') { pago.reservar = true; renderCarrito(); const i = $('#res-cliente'); if (i) i.focus(); return; }
