@@ -1488,6 +1488,8 @@ function vBanco() {
   const costosMes = meses.length ? -suma('costos') / meses.length : 0;
   const rev = ms.filter(m => m.c === 'revisar').reverse(), hechas = rev.filter(m => S.banco[m.id]).length;
   const btn = (m, v, txt) => `<button type="button" class="btn small" data-bclas="${m.id}" data-val="${v}" aria-pressed="${S.banco[m.id] === v}">${txt}</button>`;
+  const filaRev = m => `<tr><td>${fechaLarga(s2d(m.f))}</td><td>${esc(m.d)}${S.banco[m.id] && claveMemo(m) ? '<div class="small muted">Queda recordado: la próxima vez se marca solo.</div>' : ''}</td><td class="num">${fmt(m.m)}</td><td><div class="row" style="gap:6px">${btn(m, 'local', m.m > 0 ? 'Sí, del local' : 'Sí, pago del local')}${btn(m, 'no', 'No, era mío')}</div></td></tr>`;
+  const tablaRev = xs => `<div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Movimiento</th><th class="num">Monto</th><th>¿Es del local?</th></tr></thead><tbody>${xs.map(filaRev).join('')}</tbody></table></div>`;
   const ultimo = k => { const xs = todos.filter(m => m.cta === k); return xs.length ? fechaCorta(xs[xs.length - 1].f) : 'nada todavía'; };
   const ayudaRev = {CC: 'Plata que pasaste de esta cuenta a la caja de ahorro u otras transferencias. Algunas pueden ser del local y otras no.',
     CA: 'Movimientos de la caja de ahorro que no son servicios ni transferencias desde la cuenta corriente.',
@@ -1506,10 +1508,9 @@ function vBanco() {
     ${bancoCta === 'CC' ? `<div class="note"><b>El banco y las tarjetas te cuestan unos ${fmt(costosMes)} por mes</b>, además de la comisión de cada venta, que ya viene descontada.</div>` : ''}
   </section>
   ${rev.length ? `<section class="card"><div class="spread"><h3>Para revisar</h3><span class="pill ${hechas === rev.length ? '' : 'warn'}">${hechas} de ${rev.length} revisados</span></div>
-    <p class="small muted">${ayudaRev} Marcá cada uno; queda guardado.</p>
-    <div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Movimiento</th><th class="num">Monto</th><th>¿Es del local?</th></tr></thead><tbody>
-      ${rev.map(m => `<tr><td>${fechaLarga(s2d(m.f))}</td><td>${esc(m.d)}${S.banco[m.id] && claveMemo(m) ? '<div class="small muted">Queda recordado: la próxima vez se marca solo.</div>' : ''}</td><td class="num">${fmt(m.m)}</td><td><div class="row" style="gap:6px">${btn(m, 'local', m.m > 0 ? 'Sí, del local' : 'Sí, pago del local')}${btn(m, 'no', 'No, era mío')}</div></td></tr>`).join('')}
-    </tbody></table></div>
+    <p class="small muted">${ayudaRev} Marcá cada uno: queda guardado y sale de esta lista.</p>
+    ${hechas ? `<details class="ct-hist"><summary>Ya revisados (${hechas}): si alguno quedó mal, abrilo y cambialo</summary>${tablaRev(rev.filter(m => S.banco[m.id]))}</details>` : ''}
+    ${hechas < rev.length ? tablaRev(rev.filter(m => !S.banco[m.id])) : '<div class="note" style="margin-top:10px">No queda nada por revisar en esta cuenta.</div>'}
   </section>` : ''}
   <section class="card"><details><summary><b>Ver los ${ms.length} movimientos</b></summary>
     <div class="tablewrap" style="margin-top:8px"><table><thead><tr><th>Fecha</th><th>Movimiento</th><th>Qué es</th><th class="num">Monto</th></tr></thead><tbody>
@@ -1936,7 +1937,7 @@ document.addEventListener('click', ev => {
   if (t.id === 'an-aportar') { const m = num($('#an-aporte').value); if (m > 0) anotarCuenta('analia', null, {fecha: d2s(HOY), detalle: 'Aporte de afuera', cargo: 0, pago: m}); return; }
   if (t.id === 'copia-bajar') { bajarCopia(); return; }
   if (t.dataset.bcta) { bancoCta = t.dataset.bcta; render(); return; }
-  if (t.dataset.bclas) { const id = t.dataset.bclas, v = S.banco[id] === t.dataset.val ? null : t.dataset.val; if (v) S.banco[id] = v; else delete S.banco[id]; render(); grabar(db.from('banco_movs').update({clasif: v}).eq('id', id)).then(() => v ? recordarMP() : 0).then(n => { if (n) { render(); aviso(n === 1 ? 'También se marcó igual otro movimiento de la misma persona o comercio.' : 'También se marcaron igual otros ' + n + ' movimientos de la misma persona o comercio.'); } }).catch(() => {}); return; }
+  if (t.dataset.bclas) { const id = t.dataset.bclas, v = S.banco[id] === t.dataset.val ? null : t.dataset.val; if (v) S.banco[id] = v; else delete S.banco[id]; render(); aviso(v ? 'Listo: pasó a «Ya revisados». Si te equivocaste, lo cambiás ahí.' : 'Volvió a la lista para revisar.'); grabar(db.from('banco_movs').update({clasif: v}).eq('id', id)).then(() => v ? recordarMP() : 0).then(n => { if (n) { render(); aviso(n === 1 ? 'También se marcó igual otro movimiento de la misma persona o comercio.' : 'También se marcaron igual otros ' + n + ' movimientos de la misma persona o comercio.'); } }).catch(() => {}); return; }
 });
 // Gastos que vienen con factura A: se carga lo que se pagó y se graba sin IVA (crédito fiscal de Analía).
 function ivaGasto(c) {
