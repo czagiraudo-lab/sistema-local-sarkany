@@ -1243,6 +1243,7 @@ const CATB = [
   ['ventamp', 'Cobros de ventas', 'Ventas y señas del sistema que entraron por acá (mismo monto, hasta 3 días de diferencia).', 'Venta del local'],
   ['servicios', 'Servicios y aportes', 'Luz, tasa municipal, autónomos y AFIP.', 'Ya están en Gastos'],
   ['propias', 'Entró de tu otra cuenta', 'Plata que pasaste desde la cuenta corriente.', 'No es venta ni gasto'],
+  ['rendim', 'Rendimientos', 'Lo que paga Mercado Pago por la plata que queda en la cuenta.', 'No es venta ni gasto del local'],
   ['revisar', 'Para revisar', 'Transferencias y movimientos que hay que mirar uno por uno, abajo.', 'Para revisar'],
 ];
 const CTAS = {CC: 'Galicia · cuenta corriente', CA: 'Galicia · caja de ahorro', MP: 'Mercado Pago'};
@@ -1390,16 +1391,53 @@ function pegarBanco(texto) {
   if (bancoCta !== 'MP' && !/^Banco Galicia/i.test(String(filas[0][0]))) filas.unshift(['Banco Galicia - ' + (bancoCta === 'CA' ? 'Caja de Ahorro' : 'Cuenta Corriente')]);
   subirExtractos([{name: 'lo que pegaste (¿copiaste la fila de los títulos y elegiste la cuenta de abajo?)', filas, cta: bancoCta}]);
 }
+// Resumen de cuenta de Mercado Pago en PDF (el que se baja por mes). Se lee en el orden en que está escrito,
+// porque la fecha queda a media altura de las descripciones de varias líneas.
+async function textoPDF(pdfjs, buf) {
+  const doc = await pdfjs.getDocument({data: buf}).promise; let t = '';
+  for (let p = 1; p <= doc.numPages; p++) t += ' ' + (await (await doc.getPage(p)).getTextContent()).items.map(i => i.str).join(' ');
+  return t.replace(/\s+/g, ' ');
+}
+function catMP(o) {
+  const x = sinAcento(o);
+  if (/^rendimientos/.test(x)) return 'rendim';
+  if (/don emilio/.test(x)) return 'aporte';
+  if (/comision|cargo por|costo de|impuesto|retencion|percepcion|tarifa/.test(x)) return 'costos';
+  return 'revisar';
+}
+function leerMPpdf(t) {
+  if (!/RESUMEN DE CUENTA/i.test(t) || !/DETALLE DE MOVIMIENTOS/i.test(t)) return null;
+  const n = s => Number(s.replace(/\./g, '').replace(',', '.'));
+  const tot = re => { const m = t.match(re); return m ? n(m[1]) : NaN; };
+  const ini = tot(/Saldo inicial:? ?\$ ?(-?[\d.]+,\d\d)/i), ent = tot(/Entradas:? ?\$ ?(-?[\d.]+,\d\d)/i), sal = tot(/Salidas:? ?\$ ?(-?[\d.]+,\d\d)/i);
+  const det = t.slice(t.search(/DETALLE DE MOVIMIENTOS/i)).replace(/(\b\d{1,2}\/\d{1,2} )?Fecha Descripci.n ID de la operaci.n Valor Saldo/gi, ' ').replace(/ \d{1,2}\/\d{1,2} /g, ' ');
+  const out = []; let prev = ini, malos = 0, sE = 0, sS = 0;
+  for (const x of det.matchAll(/(\d{2})-(\d{2})-(\d{4}) (.+?) (\d{6,}) \$ ?(-?[\d.]+,\d\d) \$ ?(-?[\d.]+,\d\d)/g)) {
+    const f = x[3] + '-' + x[2] + '-' + x[1], o = x[4].trim(), m = n(x[6]), s = n(x[7]);
+    if (!isNaN(prev) && Math.abs(prev + m - s) > 0.02) malos++;
+    prev = s; if (m > 0) sE += m; else sS += m;
+    out.push({id: 'MP-' + x[5] + '-' + hashX([f, o, m].join('|')), cta: 'MP', f, o, d: o, m, s, c: catMP(o)});
+  }
+  out.control = {movs: out.length, malos, entradas: [Math.round(sE * 100) / 100, ent], salidas: [Math.round(sS * 100) / 100, sal]};
+  const cierra = out.length && !malos && Math.abs(sE - ent) < 0.05 && Math.abs(sS - sal) < 0.05;
+  return cierra ? out : (out.length ? (out.error = 'los movimientos no cierran con los totales del resumen', out) : null);
+}
 async function subirExtractos(files) {
   if (!files || !files.length) return;
-  let X; if (files.some(f => !f.filas)) try { X = await lectorExcel(); } catch (e) { aviso('No se pudo abrir el lector de Excel. Revisá la conexión y probá de nuevo.', true); return; }
+  let X; if (files.some(f => !f.filas && !/[.]pdf$/i.test(f.name || ''))) try { X = await lectorExcel(); } catch (e) { aviso('No se pudo abrir el lector de Excel. Revisá la conexión y probá de nuevo.', true); return; }
   aviso(files[0].filas ? 'Leyendo lo que pegaste…' : 'Leyendo ' + files.length + (files.length === 1 ? ' archivo…' : ' archivos…'));
   const nuevos = [], noLeidos = [];
   for (const f of files) {
     try {
-      const wb = f.filas ? null : X.read(await f.arrayBuffer(), {type: 'array', cellDates: true});
-      const filas = f.filas || X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header: 1, raw: true, defval: ''});
-      const r = f.cta === 'MP' ? leerMP(filas) : f.cta ? leerGalicia(filas) : leerGalicia(filas) || leerMP(filas);
+      let r;
+      if (!f.filas && /[.]pdf$/i.test(f.name || '')) {
+        r = leerMPpdf(await textoPDF(await lectorPDF(), new Uint8Array(await f.arrayBuffer())));
+        if (r && r.error) { noLeidos.push(f.name + ' (' + r.error + ')'); continue; }
+      } else {
+        const wb = f.filas ? null : X.read(await f.arrayBuffer(), {type: 'array', cellDates: true});
+        const filas = f.filas || X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header: 1, raw: true, defval: ''});
+        r = f.cta === 'MP' ? leerMP(filas) : f.cta ? leerGalicia(filas) : leerGalicia(filas) || leerMP(filas);
+      }
       if (r && r.length) nuevos.push(...r); else noLeidos.push(f.name);
     } catch (e) { noLeidos.push(f.name); }
   }
@@ -1429,8 +1467,8 @@ function vBanco() {
     CA: 'Movimientos de la caja de ahorro que no son servicios ni transferencias desde la cuenta corriente.',
     MP: 'Mercado Pago lo usás también para cosas tuyas. Lo que entró y no coincide con una venta del sistema, y todo lo que salió, queda acá para que marques si es del local.'}[bancoCta];
   return `<section class="card"><h2>Banco</h2>
-    <p class="muted">Bajá el extracto del Galicia (cuenta corriente o caja de ahorro, en Excel) o el reporte de Mercado Pago y subilo acá. Podés subir varios archivos juntos y repetir días: lo que ya está no se duplica.</p>
-    <label class="drop" id="banco-drop" for="banco-subir"><input type="file" id="banco-subir" multiple accept=".xlsx,.xls,.csv" hidden><b>Soltá acá el archivo, o tocá para elegirlo</b><span class="small muted">También podés copiar las filas en el Excel o en la página de Mercado Pago, con la fila de los títulos, y pegarlas acá con Ctrl+V: van a la cuenta que esté elegida abajo.</span></label>
+    <p class="muted">Bajá el extracto del Galicia (cuenta corriente o caja de ahorro, en Excel) o el resumen de cuenta de Mercado Pago (el PDF de cada mes) y subilo acá. Podés subir varios archivos juntos y repetir días: lo que ya está no se duplica.</p>
+    <label class="drop" id="banco-drop" for="banco-subir"><input type="file" id="banco-subir" multiple accept=".xlsx,.xls,.csv,.pdf" hidden><b>Soltá acá el archivo, o tocá para elegirlo</b><span class="small muted">También podés copiar las filas en el Excel o en la página de Mercado Pago, con la fila de los títulos, y pegarlas acá con Ctrl+V: van a la cuenta que esté elegida abajo.</span></label>
     <p class="small muted">Último movimiento cargado: ${ctas.map(k => CTAS[k] + ' <b>' + ultimo(k) + '</b>').join(' · ')}.</p>
     <div class="seg" style="margin-top:8px">${ctas.map(k => `<button type="button" data-bcta="${k}" aria-pressed="${bancoCta === k}">${CTAS[k]}</button>`).join('')}</div>
   </section>
