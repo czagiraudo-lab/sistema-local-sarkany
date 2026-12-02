@@ -1670,7 +1670,11 @@ function vCuentas() {
       <p class="small muted">Es lo que dejaron de seña o entrega y todavía no usaron. Cuando se llevan lo reservado, se descuenta solo.</p></section>
       ${aldia.length ? `<section class="card"><h3>Al día</h3><div class="row" style="gap:6px">${aldia.map(c => `<button type="button" class="btn small" data-cliente="${esc(c.n)}">${esc(c.n)}</button>`).join('')}</div></section>` : ''}
       ${ctaCliente ? `<section class="card"><h3>${esc(ctaCliente)}</h3>${tablaMovs(m)}
-      <div class="row"><div class="field" style="max-width:200px"><label for="cli-pago">Registrar un pago</label><input id="cli-pago" type="text" inputmode="decimal" autocomplete="off" data-monto></div><button type="button" class="btn primary" id="cli-pagar" style="align-self:end">Anotar pago</button></div></section>` : ''}`;
+      <h3 style="margin-top:16px">Anotar un pago de ${esc(ctaCliente)}</h3>
+      <div class="fields" style="align-items:end"><div class="field" style="max-width:200px"><label for="cli-pago">Cuánto paga</label><input id="cli-pago" type="text" inputmode="decimal" autocomplete="off" data-monto></div>
+      <div class="field" style="max-width:200px"><label for="cli-medio">Cómo paga</label><select id="cli-medio">${Object.entries(MEDIOS_MOV).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></div>
+      <div class="field" style="flex:0 0 auto"><button type="button" class="btn primary" id="cli-pagar">Anotar pago</button></div></div>
+      <p class="small muted">Se descuenta de lo que debe y entra en la caja de hoy con esa forma de pago, así la planilla cierra bien.</p></section>` : ''}`;
   } else if (ctaTab === 'empleada') {
     cuerpo = `<section class="card"><div class="spread"><h3>Cuenta de Lia</h3><span class="pill gray">Sólo la ves vos</span></div>
       <div><div class="label">Debe</div><div class="big num">${fmt(saldo(S.ctas.empleada))}</div></div>${tablaMovs(S.ctas.empleada)}
@@ -1708,6 +1712,14 @@ async function retiroMerca(quien, cod, precio) {
   try { const r = await grabar(db.from('cuentas').insert({tipo: quien, ...m}).select('id').single()); m.id = r.id; aviso('Anotado.'); } catch (e) {}
 }
 // Agrega un movimiento a una cuenta (cliente, empleada o Analía) y lo graba
+async function pagarCuenta(b) {
+  const m = num($('#cli-pago').value), md = $('#cli-medio').value, cli = ctaCliente;
+  if (!(m > 0) || !cli) { aviso('Poné cuánto paga.', true); const i = $('#cli-pago'); if (i) i.focus(); return; }
+  b.disabled = true;
+  try { await grabar(db.from('caja_movs').insert({fecha: d2s(HOY), hora: horaAhora(), tipo: 'sena', medio: md, detalle: 'pago de la cuenta', cliente: cli, monto: m})); } catch (e) { b.disabled = false; return; }
+  if (document.activeElement) document.activeElement.blur();
+  await recargar(); aviso(`Anotado: ${cli} pagó ${fmt(m)} (${MEDIOS_MOV[md].toLowerCase()}). Ya está en su cuenta y en la caja de hoy.`);
+}
 async function anotarCuenta(tipo, cliente, m) {
   if (tipo === 'cliente') (S.ctas.clientes[cliente] = S.ctas.clientes[cliente] || []).push(m); else S.ctas[tipo].push(m);
   render();
@@ -1961,7 +1973,7 @@ document.addEventListener('click', ev => {
   if (t.dataset.borrarGasto) { const i = S.gastos.findIndex(g => g.id === t.dataset.borrarGasto); if (i >= 0) { const [g] = S.gastos.splice(i, 1); render(); grabar(db.from('gastos').delete().eq('id', g.id)).catch(() => {}); } return; }
   if (t.dataset.cta) { ctaTab = t.dataset.cta; render(); return; }
   if (t.dataset.cliente) { ctaCliente = t.dataset.cliente; render(); return; }
-  if (t.id === 'cli-pagar') { const m = num($('#cli-pago').value); if (m > 0 && ctaCliente) anotarCuenta('cliente', ctaCliente, {fecha: d2s(HOY), detalle: 'Pago', cargo: 0, pago: m}); return; }
+  if (t.id === 'cli-pagar') { pagarCuenta(t); return; }
   if (t.id === 'emp-lleva') { retiroMerca('empleada', $('#emp-art').value, num($('#emp-precio').value)); return; }
   if (t.id === 'emp-pagar') { const m = num($('#emp-pago').value); if (m > 0) anotarCuenta('empleada', null, {fecha: d2s(HOY), detalle: 'Descontado del sueldo', cargo: 0, pago: m}); return; }
   if (t.id === 'an-lleva') { const cod = $('#an-art').value; retiroMerca('analia', cod, S.arts[cod] ? S.arts[cod].costo : 0); return; }
