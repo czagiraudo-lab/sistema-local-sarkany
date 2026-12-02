@@ -1241,7 +1241,7 @@ const CATB = [
   ['aporte', 'Aportes de afuera', 'Don Emilio SRL: otra actividad, nada que ver con Sarkany.', 'No es venta ni gasto del local'],
   ['personal', 'Gastos personales', 'El seguro del auto.', 'No es de Sarkany'],
   ['ventamp', 'Cobros de ventas', 'Ventas y señas del sistema que entraron por acá: mismo monto, o hasta 1,5 % menos por la comisión de Mercado Pago, y hasta 3 días de diferencia.', 'Venta del local'],
-  ['servicios', 'Servicios y aportes', 'Luz, tasa municipal, autónomos y AFIP.', 'Ya están en Gastos'],
+  ['servicios', 'Gastos y sueldos que ya están cargados', 'Alquiler, luz, tasa municipal, autónomos, AFIP, cargas sociales y sueldo de Lia, internet y línea.', 'Ya están en Gastos y Sueldos'],
   ['propias', 'Entró de tu otra cuenta', 'Plata que pasaste desde la cuenta corriente.', 'No es venta ni gasto'],
   ['rendim', 'Rendimientos', 'Lo que paga Mercado Pago por la plata que queda en la cuenta.', 'No es venta ni gasto del local'],
   ['revisar', 'Para revisar', 'Transferencias y movimientos que hay que mirar uno por uno, abajo.', 'Para revisar'],
@@ -1411,6 +1411,7 @@ function catMP(o) {
   const x = sinAcento(o);
   if (/^rendimientos/.test(x)) return 'rendim';
   if (/don emilio/.test(x)) return 'aporte';
+  if (/faecys|inacap|osecac|la estrella|servicio personal|italia s|lia costa/.test(x)) return 'servicios';
   if (/comision|cargo por|costo de|impuesto|retencion|percepcion|tarifa/.test(x)) return 'costos';
   return 'revisar';
 }
