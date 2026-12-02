@@ -1239,7 +1239,7 @@ const CATB = [
   ['fima', 'Fondo FIMA', 'Lo que pasaste al fondo menos lo que sacaste.', 'Ahorro del local, no es gasto'],
   ['costos', 'Costos del banco y de las tarjetas', 'Comisión de la cuenta, alquiler del posnet, impuesto al cheque y aportes a las promos del Galicia.', 'Gasto del local'],
   ['aporte', 'Aportes de afuera', 'Don Emilio SRL: otra actividad, nada que ver con Sarkany.', 'No es venta ni gasto del local'],
-  ['personal', 'Gastos personales', 'El seguro del auto, la sodería de casa (Mi ciudad) lo que va y viene con Pablo, Fermín, Valentín y Felipe, y las compras en Temu, Karish y Kochdilian.', 'No es de Sarkany'],
+  ['personal', 'Gastos personales', 'El seguro del auto, la sodería de casa (Mi ciudad) lo que va y viene con Pablo, Fermín, Valentín y Felipe, las compras en Temu, Karish y Kochdilian, y lo que se pasa a la cuenta de Analía.', 'No es de Sarkany'],
   ['ventamp', 'Cobros de ventas', 'Ventas y señas del sistema que entraron por acá: mismo monto, o hasta 1,5 % menos por la comisión de Mercado Pago, y hasta 3 días de diferencia.', 'Venta del local'],
   ['servicios', 'Gastos y sueldos que ya están cargados', 'Alquiler, luz, tasa municipal, autónomos, AFIP, cargas sociales y sueldo de Lia, internet y línea.', 'Ya están en Gastos y Sueldos'],
   ['propias', 'Entró de tu otra cuenta', 'Plata que pasaste desde la cuenta corriente.', 'No es venta ni gasto'],
@@ -1411,7 +1411,7 @@ function catMP(o) {
   const x = sinAcento(o);
   if (/^rendimientos/.test(x)) return 'rendim';
   if (/don emilio/.test(x)) return 'aporte';
-  if (/mi ciudad|(fermin|valentin|felipe|pablo nicolas) giraudo|\btemu\b|karish|kochdilian/.test(x)) return 'personal';
+  if (/mi ciudad|(fermin|valentin|felipe|pablo nicolas) giraudo|\btemu\b|karish|kochdilian|enviada analia (miriam )?mellano/.test(x)) return 'personal';
   if (/faecys|inacap|osecac|la estrella|servicio personal|italia s|lia costa/.test(x)) return 'servicios';
   if (/comision|cargo por|costo de|impuesto|retencion|percepcion|tarifa/.test(x)) return 'costos';
   return 'revisar';
