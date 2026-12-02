@@ -1427,7 +1427,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 function render() {
   if (!PERFIL || !S) { $('#tabs').innerHTML = ''; $('#usuario').innerHTML = ''; $('#view').innerHTML = vEntrada(); return; }
   $('#usuario').innerHTML = (PERFIL.rol === 'admin' ? `<div class="rol" role="group" aria-label="Qué vista usar"><button type="button" data-rol="analia" aria-pressed="${ROL === 'analia'}">${esc(PERFIL.nombre)}</button><button type="button" data-rol="empleada" aria-pressed="${ROL === 'empleada'}">Vista de Lia</button></div>` : `<span class="small">${esc(PERFIL.nombre)}</span>`)
-    + (INSTALAR && !instalado() ? `<button type="button" class="btn small primary" id="instalar">Instalar en esta PC</button>` : '') + `<button type="button" class="btn small" id="salir">Salir</button>`;
+    + (INSTALAR && !instalado() ? `<button type="button" class="btn small primary" id="instalar">Instalar en esta PC</button>` : '') + (ROL === 'empleada' ? '' : `<button type="button" class="btn small" id="salir">Salir</button>`);
   const actual = vistaActual();
   $('#tabs').innerHTML = VISTAS.filter(v => v.roles.includes(ROL)).map(v => `<a href="#${v.id}" ${v.id === actual ? 'aria-current="page"' : ''}>${v.nombre}</a>`).join('');
   const html = {inicio: vInicio, vender: vVender, caja: vCaja, stock: vStock, temporada: vTemporada, compras: vCompras, banco: vBanco, gastos: vGastos, cuentas: vCuentas}[actual]();
