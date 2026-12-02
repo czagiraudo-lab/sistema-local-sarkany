@@ -1365,9 +1365,16 @@ function vCuentas() {
     const cs = Object.entries(S.ctas.clientes).map(([n, m]) => ({n, s: saldo(m), m})).sort((a, b) => b.s - a.s);
     if (!ctaCliente || !S.ctas.clientes[ctaCliente]) ctaCliente = cs[0] && cs[0].n;
     const m = S.ctas.clientes[ctaCliente] || [];
-    cuerpo = `<section class="card"><h3>Lo que deben tus clientes</h3><div class="tablewrap"><table><thead><tr><th>Cliente</th><th class="num">Saldo</th><th></th></tr></thead><tbody>
-      ${cs.map(c => `<tr><td>${esc(c.n)}</td><td class="num">${fmt(c.s)}</td><td><button type="button" class="btn small" data-cliente="${esc(c.n)}">Ver</button></td></tr>`).join('')}</tbody></table></div>
-      <p class="small muted">Para anotar una compra a cuenta, elegí "A cuenta" al vender.</p></section>
+    const deben = cs.filter(c => c.s > 0.5), senados = cs.filter(c => c.s < -0.5).sort((a, b) => a.s - b.s), aldia = cs.filter(c => Math.abs(c.s) <= 0.5);
+    const verCli = n => `<button type="button" class="btn small" data-cliente="${esc(n)}">Ver</button>`;
+    const reservo = n => (S.reservas || []).filter(r => r.cliente === n).map(r => { const a = S.arts[r.cod]; return a ? a.nombre + ' · ' + a.color + ' · talle ' + a.talle : r.cod; });
+    cuerpo = `<section class="card"><h3>Te deben</h3>${deben.length ? `<div class="tablewrap"><table><thead><tr><th>Cliente</th><th class="num">Debe</th><th></th></tr></thead><tbody>
+      ${deben.map(c => `<tr><td>${esc(c.n)}</td><td class="num">${fmt(c.s)}</td><td>${verCli(c.n)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Nadie debe nada.</p>'}
+      <p class="small muted">Para anotar una compra a cuenta, elegí «A cuenta» al vender.</p></section>
+      <section class="card"><h3>Señados</h3>${senados.length ? `<div class="tablewrap"><table><thead><tr><th>Cliente</th><th class="num">Tiene a favor</th><th></th></tr></thead><tbody>
+      ${senados.map(c => { const rs = reservo(c.n); return `<tr><td>${esc(c.n)}${rs.length ? `<div class="small muted">Reservó ${rs.map(esc).join(', ')}</div>` : ''}</td><td class="num">${fmt(-c.s)}</td><td>${verCli(c.n)}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="empty">Nadie tiene seña a favor.</p>'}
+      <p class="small muted">Es lo que dejaron de seña o entrega y todavía no usaron. Cuando se llevan lo reservado, se descuenta solo.</p></section>
+      ${aldia.length ? `<section class="card"><h3>Al día</h3><div class="row" style="gap:6px">${aldia.map(c => `<button type="button" class="btn small" data-cliente="${esc(c.n)}">${esc(c.n)}</button>`).join('')}</div></section>` : ''}
       ${ctaCliente ? `<section class="card"><h3>${esc(ctaCliente)}</h3>${tablaMovs(m)}
       <div class="row"><div class="field" style="max-width:200px"><label for="cli-pago">Registrar un pago</label><input id="cli-pago" type="text" inputmode="decimal" autocomplete="off" data-monto></div><button type="button" class="btn primary" id="cli-pagar" style="align-self:end">Anotar pago</button></div></section>` : ''}`;
   } else if (ctaTab === 'empleada') {
