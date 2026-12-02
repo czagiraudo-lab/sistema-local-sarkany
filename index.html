@@ -1368,6 +1368,19 @@ function marcarVentasMP(filas) {
   }
 }
 // Vuelve a cruzar con las ventas los cobros de Mercado Pago que siguen sin marcar (sirve cuando se cargan ventas o planillas después).
+function claveMemo(m) {
+  if (m.cta !== 'MP') return null;
+  const x = sinAcento(m.o || m.d).replace(/\s+/g, ' ');
+  const nombre = x.replace(/^(transferencia (enviada|recibida)|devolucion de transferencia enviada|pago de servicio|pago)\s*/, '');
+  return nombre.length >= 4 ? x : null;
+}
+async function recordarMP() {
+  const memo = {};
+  BANCO.movs.filter(m => m.c === 'revisar' && S.banco[m.id] && claveMemo(m)).sort((a, b) => a.f < b.f ? -1 : a.f > b.f ? 1 : 0).forEach(m => { memo[claveMemo(m)] = S.banco[m.id]; });
+  const xs = BANCO.movs.filter(m => m.c === 'revisar' && !S.banco[m.id] && memo[claveMemo(m)]);
+  for (const m of xs) { S.banco[m.id] = memo[claveMemo(m)]; await grabar(db.from('banco_movs').update({clasif: S.banco[m.id]}).eq('id', m.id)); }
+  return xs.length;
+}
 async function recruzarMP() {
   const xs = BANCO.movs.filter(m => m.cta === 'MP' && m.c === 'revisar' && m.m > 0 && !S.banco[m.id]).map(m => ({...m}));
   marcarVentasMP(xs);
@@ -1463,7 +1476,8 @@ async function subirExtractos(files) {
   }
   await recargar();
   let cruz = 0; try { cruz = await recruzarMP(); } catch (e) { cruz = 0; } if (cruz) await recargar();
-  const ok = (cruz ? cruz + (cruz === 1 ? ' cobro de Mercado Pago se cruzó' : ' cobros de Mercado Pago se cruzaron') + ' con ventas. ' : '') + (filas.length ? 'Se cargaron ' + filas.length + ' movimientos nuevos.' : nuevos.length ? 'No había nada nuevo: esos movimientos ya estaban.' : '');
+  let rec = 0; try { rec = await recordarMP(); } catch (e) { rec = 0; } if (rec) render();
+  const ok = (rec ? (rec === 1 ? '1 movimiento se marcó solo' : rec + ' movimientos se marcaron solos') + ' como la vez anterior. ' : '') + (cruz ? cruz + (cruz === 1 ? ' cobro de Mercado Pago se cruzó' : ' cobros de Mercado Pago se cruzaron') + ' con ventas. ' : '') + (filas.length ? 'Se cargaron ' + filas.length + ' movimientos nuevos.' : nuevos.length ? 'No había nada nuevo: esos movimientos ya estaban.' : '');
   aviso((ok + (noLeidos.length ? ' No pude leer ' + noLeidos.join(', ') + ': mandáselo a Pablo.' : '')).trim(), !filas.length && noLeidos.length > 0);
 }
 function vBanco() {
@@ -1477,7 +1491,7 @@ function vBanco() {
   const ultimo = k => { const xs = todos.filter(m => m.cta === k); return xs.length ? fechaCorta(xs[xs.length - 1].f) : 'nada todavía'; };
   const ayudaRev = {CC: 'Plata que pasaste de esta cuenta a la caja de ahorro u otras transferencias. Algunas pueden ser del local y otras no.',
     CA: 'Movimientos de la caja de ahorro que no son servicios ni transferencias desde la cuenta corriente.',
-    MP: 'Mercado Pago lo usás también para cosas tuyas. Lo que entró y no coincide con una venta del sistema, y todo lo que salió, queda acá para que marques si es del local.'}[bancoCta];
+    MP: 'Mercado Pago lo usás también para cosas tuyas. Lo que entró y no coincide con una venta del sistema, y todo lo que salió, queda acá para que marques si es del local. Lo que marques queda recordado: la próxima vez que aparezca la misma persona o comercio, se marca solo igual (si está mal, lo cambiás).'}[bancoCta];
   return `<section class="card"><h2>Banco</h2>
     <p class="muted">Bajá el extracto del Galicia (cuenta corriente o caja de ahorro, en Excel) o el resumen de cuenta de Mercado Pago (el PDF de cada mes) y subilo acá. Podés subir varios archivos juntos y repetir días: lo que ya está no se duplica.</p>
     <label class="drop" id="banco-drop" for="banco-subir"><input type="file" id="banco-subir" multiple accept=".xlsx,.xls,.csv,.pdf" hidden><b>Soltá acá el archivo, o tocá para elegirlo</b><span class="small muted">También podés copiar las filas en el Excel o en la página de Mercado Pago, con la fila de los títulos, y pegarlas acá con Ctrl+V: van a la cuenta que esté elegida abajo.</span></label>
@@ -1494,7 +1508,7 @@ function vBanco() {
   ${rev.length ? `<section class="card"><div class="spread"><h3>Para revisar</h3><span class="pill ${hechas === rev.length ? '' : 'warn'}">${hechas} de ${rev.length} revisados</span></div>
     <p class="small muted">${ayudaRev} Marcá cada uno; queda guardado.</p>
     <div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Movimiento</th><th class="num">Monto</th><th>¿Es del local?</th></tr></thead><tbody>
-      ${rev.map(m => `<tr><td>${fechaLarga(s2d(m.f))}</td><td>${esc(m.d)}</td><td class="num">${fmt(m.m)}</td><td><div class="row" style="gap:6px">${btn(m, 'local', m.m > 0 ? 'Sí, del local' : 'Sí, pago del local')}${btn(m, 'no', 'No, era mío')}</div></td></tr>`).join('')}
+      ${rev.map(m => `<tr><td>${fechaLarga(s2d(m.f))}</td><td>${esc(m.d)}${S.banco[m.id] && claveMemo(m) ? '<div class="small muted">Queda recordado: la próxima vez se marca solo.</div>' : ''}</td><td class="num">${fmt(m.m)}</td><td><div class="row" style="gap:6px">${btn(m, 'local', m.m > 0 ? 'Sí, del local' : 'Sí, pago del local')}${btn(m, 'no', 'No, era mío')}</div></td></tr>`).join('')}
     </tbody></table></div>
   </section>` : ''}
   <section class="card"><details><summary><b>Ver los ${ms.length} movimientos</b></summary>
@@ -1922,7 +1936,7 @@ document.addEventListener('click', ev => {
   if (t.id === 'an-aportar') { const m = num($('#an-aporte').value); if (m > 0) anotarCuenta('analia', null, {fecha: d2s(HOY), detalle: 'Aporte de afuera', cargo: 0, pago: m}); return; }
   if (t.id === 'copia-bajar') { bajarCopia(); return; }
   if (t.dataset.bcta) { bancoCta = t.dataset.bcta; render(); return; }
-  if (t.dataset.bclas) { const id = t.dataset.bclas, v = S.banco[id] === t.dataset.val ? null : t.dataset.val; if (v) S.banco[id] = v; else delete S.banco[id]; render(); grabar(db.from('banco_movs').update({clasif: v}).eq('id', id)).catch(() => {}); return; }
+  if (t.dataset.bclas) { const id = t.dataset.bclas, v = S.banco[id] === t.dataset.val ? null : t.dataset.val; if (v) S.banco[id] = v; else delete S.banco[id]; render(); grabar(db.from('banco_movs').update({clasif: v}).eq('id', id)).then(() => v ? recordarMP() : 0).then(n => { if (n) { render(); aviso(n === 1 ? 'También se marcó igual otro movimiento de la misma persona o comercio.' : 'También se marcaron igual otros ' + n + ' movimientos de la misma persona o comercio.'); } }).catch(() => {}); return; }
 });
 // Gastos que vienen con factura A: se carga lo que se pagó y se graba sin IVA (crédito fiscal de Analía).
 function ivaGasto(c) {
