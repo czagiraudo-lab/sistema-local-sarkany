@@ -914,7 +914,7 @@ function imprimirControl() {
   @media screen { body { max-width: 800px; margin: 16px auto; } .imp { position: sticky; top: 0; background: #fff; padding: 8px 0; } .imp button { font-size: 15px; padding: 8px 16px; } }
   @media print { .imp { display: none; } }
 </style></head><body>
-<div class="imp"><button onclick="window.print()">Imprimir</button></div>
+<div class="imp"><button onclick="window.print()">Imprimir</button> <button onclick="window.close()">Cerrar y volver al sistema</button> <span style="font-size:12px;color:#555">Esta hoja se abrió en una pestaña aparte: el sistema sigue abierto en la otra.</span></div>
 <div class="top"><div><h1>Control de stock · Sarkany Villa María</h1><div>${esc(DIAS[HOY.getDay()] + ' ' + fechaLarga(HOY))} · ${esc(filtros)} · ${n} artículos, ${un} unidades</div></div>
 <div class="firma">Contó: ____________________ &nbsp; Día: ___/___</div></div>
 <div class="ayuda">Para cada talle: el número grande es lo que dice el sistema. <b>Si coincide, no escribas nada.</b> Si no coincide, tachá el número y escribí en el casillero de abajo lo que hay de verdad. Si hay un talle que no figura, anotalo en «Otros talles» (por ejemplo: 38 → 1). Lo que está en el local y no aparece en la lista, al final.</div>
