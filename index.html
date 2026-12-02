@@ -1240,7 +1240,7 @@ const CATB = [
   ['costos', 'Costos del banco y de las tarjetas', 'Comisión de la cuenta, alquiler del posnet, impuesto al cheque y aportes a las promos del Galicia.', 'Gasto del local'],
   ['aporte', 'Aportes de afuera', 'Don Emilio SRL: otra actividad, nada que ver con Sarkany.', 'No es venta ni gasto del local'],
   ['personal', 'Gastos personales', 'El seguro del auto.', 'No es de Sarkany'],
-  ['ventamp', 'Cobros de ventas', 'Ventas y señas del sistema que entraron por acá (mismo monto, hasta 3 días de diferencia).', 'Venta del local'],
+  ['ventamp', 'Cobros de ventas', 'Ventas y señas del sistema que entraron por acá: mismo monto, o hasta 1,5 % menos por la comisión de Mercado Pago, y hasta 3 días de diferencia.', 'Venta del local'],
   ['servicios', 'Servicios y aportes', 'Luz, tasa municipal, autónomos y AFIP.', 'Ya están en Gastos'],
   ['propias', 'Entró de tu otra cuenta', 'Plata que pasaste desde la cuenta corriente.', 'No es venta ni gasto'],
   ['rendim', 'Rendimientos', 'Lo que paga Mercado Pago por la plata que queda en la cuenta.', 'No es venta ni gasto del local'],
@@ -1362,9 +1362,18 @@ function marcarVentasMP(filas) {
       .map(x => ({id: 'c:' + x.id, f: x.fecha, m: x.monto, txt: (TIPOS_MOV[x.tipo] || [''])[0] + ' del ' + fechaCorta(x.fecha) + (x.cliente ? ' · ' + x.cliente : '')})));
   for (const m of filas) {
     if (m.cta !== 'MP' || m.m <= 0 || m.c !== 'revisar') continue;
-    const c = cands.find(x => !usadas.has(x.id) && Math.abs(x.m - m.m) <= 1 && Math.abs(diasEntre(s2d(x.f), s2d(m.f))) <= 3);
-    if (c) { usadas.add(c.id); m.c = 'ventamp'; m.ref = c.id; m.d = c.txt; }
+    const pen = x => Math.abs(x.m - m.m) <= 1 ? 0 : m.m < x.m && m.m >= x.m * 0.985 - 1 ? 1 : -1, dd = x => Math.abs(diasEntre(s2d(x.f), s2d(m.f)));
+    const c = cands.filter(x => !usadas.has(x.id) && pen(x) >= 0 && dd(x) <= 3).sort((a, b) => pen(a) - pen(b) || dd(a) - dd(b))[0];
+    if (c) { usadas.add(c.id); m.c = 'ventamp'; m.ref = c.id; m.d = c.txt + (pen(c) ? ' · Mercado Pago cobró ' + fmt(c.m - m.m) : ''); }
   }
+}
+// Vuelve a cruzar con las ventas los cobros de Mercado Pago que siguen sin marcar (sirve cuando se cargan ventas o planillas después).
+async function recruzarMP() {
+  const xs = BANCO.movs.filter(m => m.cta === 'MP' && m.c === 'revisar' && m.m > 0 && !S.banco[m.id]).map(m => ({...m}));
+  marcarVentasMP(xs);
+  const cambios = xs.filter(m => m.c === 'ventamp');
+  for (const m of cambios) await grabar(db.from('banco_movs').update({cat: 'ventamp', ref: m.ref, descr: m.d}).eq('id', m.id));
+  return cambios.length;
 }
 async function lectorExcel() {
   if (window.XLSX) return window.XLSX;
@@ -1410,9 +1419,9 @@ function leerMPpdf(t) {
   const n = s => Number(s.replace(/\./g, '').replace(',', '.'));
   const tot = re => { const m = t.match(re); return m ? n(m[1]) : NaN; };
   const ini = tot(/Saldo inicial:? ?\$ ?(-?[\d.]+,\d\d)/i), ent = tot(/Entradas:? ?\$ ?(-?[\d.]+,\d\d)/i), sal = tot(/Salidas:? ?\$ ?(-?[\d.]+,\d\d)/i);
-  const det = t.slice(t.search(/DETALLE DE MOVIMIENTOS/i)).replace(/(\b\d{1,2}\/\d{1,2} )?Fecha Descripci.n ID de la operaci.n Valor Saldo/gi, ' ').replace(/ \d{1,2}\/\d{1,2} /g, ' ');
+  const det = t.slice(t.search(/DETALLE DE MOVIMIENTOS/i)).replace(/Mercado Libre S\.R\.L\..*?mercadopago\.com\.ar/gi, ' ').replace(/(\b\d{1,2}\/\d{1,2} )?Fecha Descripci.n ID de la operaci.n Valor Saldo/gi, ' ').replace(/ \d{1,2}\/\d{1,2} /g, ' ');
   const out = []; let prev = ini, malos = 0, sE = 0, sS = 0;
-  for (const x of det.matchAll(/(\d{2})-(\d{2})-(\d{4}) (.+?) (\d{6,}) \$ ?(-?[\d.]+,\d\d) \$ ?(-?[\d.]+,\d\d)/g)) {
+  for (const x of det.matchAll(/(\d{2})-(\d{2})-(\d{4}) ((?:(?!\d{2}-\d{2}-\d{4} ).)+?) (\d{6,}) \$ ?(-?[\d.]+,\d\d) \$ ?(-?[\d.]+,\d\d)/g)) {
     const f = x[3] + '-' + x[2] + '-' + x[1], o = x[4].trim(), m = n(x[6]), s = n(x[7]);
     if (!isNaN(prev) && Math.abs(prev + m - s) > 0.02) malos++;
     prev = s; if (m > 0) sE += m; else sS += m;
@@ -1442,16 +1451,17 @@ async function subirExtractos(files) {
     } catch (e) { noLeidos.push(f.name); }
   }
   // Lo que ya estaba no se vuelve a cargar: mismo id, o mismo día, monto y saldo en la misma cuenta.
-  const clave = m => [m.cta, m.f, Math.round(m.m * 100), isNaN(m.s) ? '' : Math.round(m.s * 100)].join('|');
-  const ids = new Set(BANCO.movs.map(m => m.id)), ya = new Set(BANCO.movs.filter(m => !isNaN(m.s)).map(clave));
-  const filas = nuevos.filter(m => { if (ids.has(m.id) || (!isNaN(m.s) && ya.has(clave(m)))) return false; ids.add(m.id); if (!isNaN(m.s)) ya.add(clave(m)); return true; });
+  const clave = m => { const p = String(m.id).split('-'); return m.cta === 'MP' && p.length === 3 ? ['MP', p[1], Math.round(m.m * 100)].join('|') : isNaN(m.s) ? null : [m.cta, m.f, Math.round(m.m * 100), Math.round(m.s * 100)].join('|'); };
+  const ids = new Set(BANCO.movs.map(m => m.id)), ya = new Set(BANCO.movs.map(clave).filter(Boolean));
+  const filas = nuevos.filter(m => { const k = clave(m); if (ids.has(m.id) || (k && ya.has(k))) return false; ids.add(m.id); if (k) ya.add(k); return true; });
   marcarVentasMP(filas);
   if (filas.length) {
     try { await grabar(db.from('banco_movs').upsert(filas.map(m => ({id: m.id, cuenta: m.cta, fecha: m.f, descr: m.d, original: m.o, monto: m.m, cat: m.c, saldo: isNaN(m.s) ? null : m.s, ref: m.ref || null})), {onConflict: 'id', ignoreDuplicates: true})); } catch (e) { return; }
     bancoCta = filas[0].cta;
   }
   await recargar();
-  const ok = filas.length ? 'Se cargaron ' + filas.length + ' movimientos nuevos.' : nuevos.length ? 'No había nada nuevo: esos movimientos ya estaban.' : '';
+  let cruz = 0; try { cruz = await recruzarMP(); } catch (e) { cruz = 0; } if (cruz) await recargar();
+  const ok = (cruz ? cruz + (cruz === 1 ? ' cobro de Mercado Pago se cruzó' : ' cobros de Mercado Pago se cruzaron') + ' con ventas. ' : '') + (filas.length ? 'Se cargaron ' + filas.length + ' movimientos nuevos.' : nuevos.length ? 'No había nada nuevo: esos movimientos ya estaban.' : '');
   aviso((ok + (noLeidos.length ? ' No pude leer ' + noLeidos.join(', ') + ': mandáselo a Pablo.' : '')).trim(), !filas.length && noLeidos.length > 0);
 }
 function vBanco() {
