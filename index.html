@@ -1183,7 +1183,14 @@ function vTemporada() {
       <tr class="total"><td>Resultado hasta hoy, ya cobrado tu sueldo</td><td class="num">${fmt(res)}</td></tr>
     </tbody></table></div>
     <div class="note ${res >= 0 ? '' : 'warn'}">${res >= 0 ? `Hasta hoy el local te pagó tu sueldo y además dejó ${fmt(res)}.` : `Hasta hoy faltan ${fmt(-res)} para cubrir todo, tu sueldo incluido. Es normal a mitad de temporada: el local está pagado hasta el ${fechaLarga(e.pagadoHasta)}.`}</div>
-    <p class="small muted">Esos ${fmt(res)} están así: ${fmt(plata)} en plata, más ${fmt(stockT)} en mercadería de la temporada guardada (al costo), menos ${fmt(deuda)} que falta pagarle a Sarkany. No es otro número: es el mismo resultado, mirado por dónde está.</p>${proy}` : pendiente}
+    <p class="small muted">Esos ${fmt(res)} están así: ${fmt(plata)} en plata, más ${fmt(stockT)} en mercadería de la temporada guardada (al costo), menos ${fmt(deuda)} que falta pagarle a Sarkany. No es otro número: es el mismo resultado, mirado por dónde está.</p>
+    <h3 style="margin-top:18px">Lo que le dejó a Analía</h3>
+    <div class="tablewrap"><table><tbody>
+      <tr><td>Resultado del local hasta hoy</td><td class="num">${fmt(res)}</td></tr>
+      <tr class="sub"><td>Más el sueldo de Analía, con aguinaldo<div class="small muted">Para el local es un gasto; para ella es plata que le quedó.</div></td><td class="num">${fmt(g.an + g.anSac)}</td></tr>
+      <tr class="total"><td>Lo que le dejó a Analía hasta hoy</td><td class="num">${fmt(res + g.an + g.anSac)}</td></tr>
+    </tbody></table></div>
+    <p class="small muted">Arriba el sueldo se resta para saber si el local paga el trabajo de Analía y además deja algo. Acá se vuelve a sumar. La mercadería que queda no se suma aparte: ya está adentro del resultado, al costo (${fmt(stockT)}). Se convierte en ganancia recién cuando se vende, y lo que sobre al cierre se liquida con descuento.</p>${proy}` : pendiente}
   </section>
   ${galicia}
   <div class="grid2" style="grid-template-columns: 1fr">
