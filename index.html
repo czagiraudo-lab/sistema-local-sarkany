@@ -79,6 +79,15 @@ main { max-width: 1080px; margin: 0 auto; padding-block: 16px 48px; padding-left
 .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: .78rem; font-weight: 600; background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
 .pill.warn { background: var(--warn-soft); color: var(--warn); }
 .pill.bad { background: var(--bad-soft); color: var(--bad); }
+.proy { --p-real: #0F7A55; --p-ritmo: #C2560C; --p-techo: #3A62C9; position: relative; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .proy { --p-real: #3FB384; --p-ritmo: #E07A3A; --p-techo: #6F8FE6; } }
+:root[data-theme="dark"] .proy { --p-real: #3FB384; --p-ritmo: #E07A3A; --p-techo: #6F8FE6; }
+.proy svg { width: 100%; height: auto; display: block; overflow: visible; touch-action: pan-y; }
+.proy .frase { font-size: 1.08rem; margin: 4px 0 8px; }
+.proy .leyenda { display: flex; gap: 6px 18px; flex-wrap: wrap; font-size: .85rem; color: var(--muted); margin: 0 0 6px; }
+.proy .leyenda i { display: inline-block; width: 24px; height: 0; border-top: 2.5px solid; vertical-align: middle; margin-right: 6px; }
+.proy .leyenda i.pt { border-top-style: dashed; }
+.proy .tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: .84rem; line-height: 1.45; box-shadow: 0 2px 10px rgba(0,0,0,.14); white-space: nowrap; display: none; color: var(--ink); z-index: 5; }
 .pill.gray { background: color-mix(in srgb, var(--muted) 15%, transparent); color: var(--muted); }
 
 .bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; align-items: end; height: 120px; }
@@ -445,7 +454,7 @@ function vInicio() {
     : `Vas ${-e.ritmo} ${e.ritmo === -1 ? 'día' : 'días'} atrás del ritmo. Cada venta empuja la fecha hacia adelante.`;
   const stockT = Object.values(S.arts).filter(esTemp).reduce((s, a) => s + a.stock * a.costo, 0);
   const stockV = Object.values(S.arts).filter(a => !esTemp(a)).reduce((s, a) => s + a.stock * a.costo, 0);
-  const uv = [...S.ventas].reverse().find(v => esVentaReal(v) && v.medio !== 'empleada');
+  const uv = [...S.ventas].reverse().find(v => esVentaReal(v) && v.medio !== 'empleada'), gp = graficoProy(true);
   const diasUv = uv ? margenVenta(uv) / e.gd : 0;
   return `<section class="card hero">
     <div class="label">${esc(T.nombre)}</div>
@@ -454,6 +463,7 @@ function vInicio() {
     <div><div class="track"><div class="fill" style="width:${falta.length ? 0 : pctPag}%"></div><div class="hoy" style="left:${pctHoy}%"></div></div>
     <div class="track-labels"><span>${fechaLarga(T.ini)}</span><span>Hoy</span><span>${fechaLarga(T.fin)}</span></div></div>
   </section>
+  ${gp ? `<section class="card">${gp}</section>` : ''}
   ${comparacion}
   <div class="grid2">
     <section class="card"><h3>Tu mercadería guardada</h3>
@@ -1008,7 +1018,7 @@ function vTemporada() {
   const sugTot = rubros.reduce((s, x) => s + x.sug, 0), sugCosto = rubros.reduce((s, x) => s + x.sug * costoProm(x.r), 0), cTot = rubros.reduce((s, x) => s + x.c, 0);
   const celdaSug = x => `<td class="num">${haySug ? `<b>${x.sug}</b>` : '—'}</td>`, agotado = x => haySug && x.agot ? '<div class="small muted">Se agotó</div>' : '';
   return `<section class="card"><div class="spread"><h2>${esc(T.nombre)}</h2><span class="pill gray">Día ${diasEntre(T.ini, HOY) + 1} de ${e.dias}</span></div>
-    ${completo ? `<p class="muted">Cuenta sólo la mercadería de esta temporada. Lo que vendés de stock viejo va abajo, en el resultado general. Todo sin IVA.</p>
+    ${completo ? `${graficoProy(false)}<p class="muted" style="margin-top:14px">Cuenta sólo la mercadería de esta temporada. Lo que vendés de stock viejo va abajo, en el resultado general. Todo sin IVA.</p>
     <div class="tablewrap"><table><tbody>
       <tr><td>Ventas de la temporada</td><td class="num">${fmt(a.neto)}</td></tr>
       <tr class="sub"><td>Lo que te costó esa mercadería</td><td class="num">${fmt(-a.costo)}</td></tr>
@@ -1440,6 +1450,92 @@ const instalado = () => window.matchMedia('(display-mode: standalone)').matches;
 window.addEventListener('beforeinstallprompt', ev => { ev.preventDefault(); INSTALAR = ev; if (typeof render === 'function' && S) render(); });
 window.addEventListener('appinstalled', () => { INSTALAR = null; if (S) render(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// ---------- Gráfico de la temporada: resultado acumulado y proyección al cierre ----------
+let PROY = null;
+const mill = v => (v < -5e4 ? '− ' : v > 5e4 ? '+ ' : '') + (Math.abs(v) / 1e6).toLocaleString('es-AR', {minimumFractionDigits: 1, maximumFractionDigits: 1}) + ' M';
+function datosProy() {
+  const a = analizar(T.ini, HOY, esTemp), g = gastosRango(T.ini, HOY), res = a.margen - g.total, e = estadoTemporada();
+  const stockT = Object.values(S.arts).filter(esTemp).reduce((s, x) => s + x.stock * x.costo, 0);
+  const pDias = diasEntre(T.ini, HOY) + 1, pRest = Math.max(0, diasEntre(HOY, T.fin)), gRest = Math.max(0, e.gTot - g.total);
+  const xCosto = a.costo > 0 ? a.margen / a.costo : 0, costoRitmo = Math.min(stockT, a.costo * pRest / pDias);
+  return {a, res, dias: e.dias, pDias, pRest, finRitmo: res + costoRitmo * xCosto - gRest, finTodo: res + stockT * xCosto - gRest};
+}
+function serieReal() {
+  const pts = [], cache = {}; let acum = 0;
+  for (let d = new Date(T.ini); d <= HOY; d = addDays(d, 1)) {
+    const k = d.getFullYear() * 12 + d.getMonth();
+    if (!(k in cache)) { const gm = gastoMes(d.getFullYear(), d.getMonth()), dim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); cache[k] = (gm.fijos + gm.emp + gm.empSac + gm.an + gm.anSac) / dim; }
+    acum += analizar(d, d, esTemp).margen - cache[k];
+    pts.push({d: new Date(d), v: acum});
+  }
+  return pts;
+}
+function graficoProy(conTitulo) {
+  if (faltaParaResultado().length) return '';
+  const p = datosProy(); if (!p.pRest || !p.a.costo) return '';
+  const real = serieReal(), W = 760, H = 270, ml = 58, mr = 150, mt = 16, mb = 30;
+  const t0 = T.ini.getTime(), t1 = T.fin.getTime(), th = real[real.length - 1].d.getTime();
+  const x = d => ml + ((d.getTime ? d.getTime() : d) - t0) / (t1 - t0) * (W - ml - mr);
+  const vals = real.map(q => q.v).concat([p.finRitmo, p.finTodo, 0]);
+  let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || 1e6; lo -= pad; hi += pad;
+  const y = v => mt + (hi - v) / (hi - lo) * (H - mt - mb), n1 = v => v.toFixed(1);
+  const paso = [1e6, 2e6, 5e6, 1e7, 2e7, 5e7].find(s => (hi - lo) / s <= 6) || 1e8;
+  let ejes = '';
+  for (let v = Math.ceil(lo / paso) * paso; v <= hi; v += paso) {
+    const cero = Math.abs(v) < 1;
+    ejes += `<line x1="${ml}" x2="${W - mr}" y1="${n1(y(v))}" y2="${n1(y(v))}" stroke="${cero ? 'var(--muted)' : 'var(--line)'}" stroke-width="${cero ? 1.5 : 1}"/><text x="${ml - 8}" y="${n1(y(v) + 4)}" text-anchor="end" font-size="12" fill="var(--muted)">${cero ? '0' : mill(v)}</text>`;
+  }
+  for (let d = new Date(T.ini.getFullYear(), T.ini.getMonth() + 1, 1); d <= T.fin; d = new Date(d.getFullYear(), d.getMonth() + 1, 1))
+    ejes += `<line x1="${n1(x(d))}" x2="${n1(x(d))}" y1="${H - mb}" y2="${H - mb + 5}" stroke="var(--line)"/><text x="${n1(x(d))}" y="${H - 8}" text-anchor="middle" font-size="12" fill="var(--muted)">${MESES[d.getMonth()].slice(0, 3)}</text>`;
+  const xh = x(th), yh = y(p.res), xf = x(t1);
+  const linea = 'M' + real.map(q => n1(x(q.d)) + ',' + n1(y(q.v))).join(' L');
+  // Etiquetas al final de cada proyección, separadas si quedan muy cerca.
+  let yT = y(p.finTodo), yR = y(p.finRitmo); if (Math.abs(yT - yR) < 34) { const m = (yT + yR) / 2, s = yT <= yR ? -1 : 1; yT = m + s * 17; yR = m - s * 17; }
+  const etiqueta = (yy, nom, val) => `<text x="${n1(xf + 10)}" y="${n1(yy - 3)}" font-size="12" fill="var(--muted)">${nom}</text><text x="${n1(xf + 10)}" y="${n1(yy + 13)}" font-size="14" font-weight="700" fill="var(--ink)">${val}</text>`;
+  PROY = {W, ml, mr, t0, t1, th, real, res: p.res, finRitmo: p.finRitmo, finTodo: p.finTodo};
+  const svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Resultado de la temporada día por día y proyección al ${fechaLarga(T.fin)}: hoy ${mill(p.res)}, al ritmo de hoy ${mill(p.finRitmo)}, si se vende todo ${mill(p.finTodo)}">
+    ${ejes}
+    <polygon points="${n1(xh)},${n1(yh)} ${n1(xf)},${n1(y(p.finTodo))} ${n1(xf)},${n1(y(p.finRitmo))}" fill="var(--p-techo)" opacity=".10"/>
+    <line x1="${n1(xh)}" y1="${mt}" x2="${n1(xh)}" y2="${H - mb}" stroke="var(--muted)" stroke-dasharray="2 4"/>
+    <text x="${n1(xh)}" y="${mt - 4}" text-anchor="middle" font-size="12" font-weight="600" fill="var(--ink)">Hoy</text>
+    <path d="M${n1(xh)},${n1(yh)} L${n1(xf)},${n1(y(p.finTodo))}" stroke="var(--p-techo)" stroke-width="2.5" stroke-dasharray="7 5" fill="none" stroke-linecap="round"/>
+    <path d="M${n1(xh)},${n1(yh)} L${n1(xf)},${n1(y(p.finRitmo))}" stroke="var(--p-ritmo)" stroke-width="2.5" stroke-dasharray="7 5" fill="none" stroke-linecap="round"/>
+    <path d="${linea}" stroke="var(--p-real)" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${n1(xh)}" cy="${n1(yh)}" r="5" fill="var(--p-real)" stroke="var(--surface)" stroke-width="2"/>
+    <circle cx="${n1(xf)}" cy="${n1(y(p.finTodo))}" r="4.5" fill="var(--p-techo)" stroke="var(--surface)" stroke-width="2"/>
+    <circle cx="${n1(xf)}" cy="${n1(y(p.finRitmo))}" r="4.5" fill="var(--p-ritmo)" stroke="var(--surface)" stroke-width="2"/>
+    ${etiqueta(yT, 'Si se vende todo', mill(p.finTodo))}${etiqueta(yR, 'Al ritmo de hoy', mill(p.finRitmo))}
+    <line class="cruz" x1="0" x2="0" y1="${mt}" y2="${H - mb}" stroke="var(--ink)" stroke-width="1" opacity="0"/>
+    <rect class="zona" x="${ml}" y="${mt}" width="${W - ml - mr}" height="${H - mt - mb}" fill="transparent"/>
+  </svg>`;
+  const titulo = conTitulo ? `<div class="spread"><h3>Cómo viene la temporada</h3><span class="pill gray">Día ${p.pDias} de ${p.dias}</span></div>` : '';
+  return `<div class="proy">${titulo}
+    <p class="frase">Hoy la temporada va <b>${mill(p.res)}</b>. Al ${fechaLarga(T.fin)} debería cerrar entre <b>${mill(p.finRitmo)}</b> y <b>${mill(p.finTodo)}</b>.</p>
+    <div class="leyenda"><span><i style="border-color:var(--p-real)"></i>Resultado hasta hoy</span><span><i class="pt" style="border-color:var(--p-techo)"></i>Si se vende todo a los precios de hoy</span><span><i class="pt" style="border-color:var(--p-ritmo)"></i>Si se sigue vendiendo al ritmo de hoy</span></div>
+    ${svg}
+    <p class="small muted">La línea llena es lo que dejaron las ventas menos los gastos y los sueldos, sumado día por día. Las punteadas muestran hasta dónde puede llegar al cierre. Lo real debería caer en la zona sombreada, y diciembre suele empujar hacia arriba. Pasá el mouse por el gráfico para ver cada día.</p>
+    <div class="tip"></div></div>`;
+}
+document.addEventListener('mousemove', ev => {
+  const box = ev.target.closest && ev.target.closest('.proy');
+  document.querySelectorAll('.proy').forEach(b => { if (b !== box) { const t = b.querySelector('.tip'), c = b.querySelector('.cruz'); if (t) t.style.display = 'none'; if (c) c.setAttribute('opacity', 0); } });
+  if (!box || !PROY) return;
+  const tip = box.querySelector('.tip'), cruz = box.querySelector('.cruz'), svg = box.querySelector('svg'); if (!tip || !cruz || !svg) return;
+  const P = PROY, r = svg.getBoundingClientRect(), sx = (ev.clientX - r.left) / r.width * P.W;
+  if (!ev.target.closest('svg') || sx < P.ml || sx > P.W - P.mr) { tip.style.display = 'none'; cruz.setAttribute('opacity', 0); return; }
+  const t = P.t0 + (sx - P.ml) / (P.W - P.ml - P.mr) * (P.t1 - P.t0), d = new Date(t); d.setHours(0, 0, 0, 0);
+  if (d.getTime() <= P.th) {
+    const q = P.real.find(q => q.d.getTime() >= d.getTime()) || P.real[P.real.length - 1];
+    tip.innerHTML = `<b>${fechaLarga(q.d)}</b><br>Resultado acumulado: ${mill(q.v)}`;
+  } else {
+    const f = (t - P.th) / (P.t1 - P.th);
+    tip.innerHTML = `<b>${fechaLarga(d)}</b> · proyección<br>Si se vende todo: ${mill(P.res + (P.finTodo - P.res) * f)}<br>Al ritmo de hoy: ${mill(P.res + (P.finRitmo - P.res) * f)}`;
+  }
+  const bx = box.getBoundingClientRect(); tip.style.display = 'block';
+  let left = ev.clientX - bx.left + 14; if (left + tip.offsetWidth > bx.width) left = ev.clientX - bx.left - tip.offsetWidth - 14;
+  tip.style.left = left + 'px'; tip.style.top = (ev.clientY - bx.top + 12) + 'px';
+  cruz.setAttribute('x1', sx); cruz.setAttribute('x2', sx); cruz.setAttribute('opacity', .35);
+});
 function render() {
   if (!PERFIL || !S) { $('#tabs').innerHTML = ''; $('#usuario').innerHTML = ''; $('#view').innerHTML = vEntrada(); return; }
   $('#usuario').innerHTML = (PERFIL.rol === 'admin' ? `<div class="rol" role="group" aria-label="Qué vista usar"><button type="button" data-rol="analia" aria-pressed="${ROL === 'analia'}">${esc(PERFIL.nombre)}</button><button type="button" data-rol="empleada" aria-pressed="${ROL === 'empleada'}">Vista de Lia</button></div>` : `<span class="small">${esc(PERFIL.nombre)}</span>`)
