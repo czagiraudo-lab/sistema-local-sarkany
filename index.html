@@ -1370,16 +1370,36 @@ async function lectorExcel() {
   await new Promise((ok, mal) => { const s = document.createElement('script'); s.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js'; s.onload = ok; s.onerror = mal; document.head.append(s); });
   return window.XLSX;
 }
+// Filas copiadas de Excel o de una página: separadas por tabulador; una celda entre comillas puede tener varias líneas.
+function filasTSV(t) {
+  const out = []; let r = [], c = '', q = false; t = String(t || '').replace(/\r\n?/g, '\n');
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (q) { if (ch === '"') { if (t[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += ch; }
+    else if (ch === '"' && c === '') q = true;
+    else if (ch === '\t') { r.push(c); c = ''; }
+    else if (ch === '\n') { r.push(c); out.push(r); r = []; c = ''; }
+    else c += ch;
+  }
+  if (c || r.length) { r.push(c); out.push(r); }
+  return out.filter(x => x.some(v => String(v).trim()));
+}
+function pegarBanco(texto) {
+  const filas = filasTSV(texto);
+  if (filas.length < 2 || !filas.some(r => r.length > 1)) { aviso('Eso no parecen filas de movimientos. Copiá en el Excel las filas con la de los títulos, o soltá el archivo.', true); return; }
+  if (bancoCta !== 'MP' && !/^Banco Galicia/i.test(String(filas[0][0]))) filas.unshift(['Banco Galicia - ' + (bancoCta === 'CA' ? 'Caja de Ahorro' : 'Cuenta Corriente')]);
+  subirExtractos([{name: 'lo que pegaste (¿copiaste la fila de los títulos y elegiste la cuenta de abajo?)', filas, cta: bancoCta}]);
+}
 async function subirExtractos(files) {
   if (!files || !files.length) return;
-  let X; try { X = await lectorExcel(); } catch (e) { aviso('No se pudo abrir el lector de Excel. Revisá la conexión y probá de nuevo.', true); return; }
-  aviso('Leyendo ' + files.length + (files.length === 1 ? ' archivo…' : ' archivos…'));
+  let X; if (files.some(f => !f.filas)) try { X = await lectorExcel(); } catch (e) { aviso('No se pudo abrir el lector de Excel. Revisá la conexión y probá de nuevo.', true); return; }
+  aviso(files[0].filas ? 'Leyendo lo que pegaste…' : 'Leyendo ' + files.length + (files.length === 1 ? ' archivo…' : ' archivos…'));
   const nuevos = [], noLeidos = [];
   for (const f of files) {
     try {
-      const wb = X.read(await f.arrayBuffer(), {type: 'array', cellDates: true});
-      const filas = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header: 1, raw: true, defval: ''});
-      const r = leerGalicia(filas) || leerMP(filas);
+      const wb = f.filas ? null : X.read(await f.arrayBuffer(), {type: 'array', cellDates: true});
+      const filas = f.filas || X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header: 1, raw: true, defval: ''});
+      const r = f.cta === 'MP' ? leerMP(filas) : f.cta ? leerGalicia(filas) : leerGalicia(filas) || leerMP(filas);
       if (r && r.length) nuevos.push(...r); else noLeidos.push(f.name);
     } catch (e) { noLeidos.push(f.name); }
   }
@@ -1410,7 +1430,7 @@ function vBanco() {
     MP: 'Mercado Pago lo usás también para cosas tuyas. Lo que entró y no coincide con una venta del sistema, y todo lo que salió, queda acá para que marques si es del local.'}[bancoCta];
   return `<section class="card"><h2>Banco</h2>
     <p class="muted">Bajá el extracto del Galicia (cuenta corriente o caja de ahorro, en Excel) o el reporte de Mercado Pago y subilo acá. Podés subir varios archivos juntos y repetir días: lo que ya está no se duplica.</p>
-    <div class="row"><label class="btn primary" for="banco-subir">Subir movimientos</label><input type="file" id="banco-subir" multiple accept=".xlsx,.xls,.csv" class="sr"></div>
+    <label class="drop" id="banco-drop" for="banco-subir"><input type="file" id="banco-subir" multiple accept=".xlsx,.xls,.csv" hidden><b>Soltá acá el archivo, o tocá para elegirlo</b><span class="small muted">También podés copiar las filas en el Excel o en la página de Mercado Pago, con la fila de los títulos, y pegarlas acá con Ctrl+V: van a la cuenta que esté elegida abajo.</span></label>
     <p class="small muted">Último movimiento cargado: ${ctas.map(k => CTAS[k] + ' <b>' + ultimo(k) + '</b>').join(' · ')}.</p>
     <div class="seg" style="margin-top:8px">${ctas.map(k => `<button type="button" data-bcta="${k}" aria-pressed="${bancoCta === k}">${CTAS[k]}</button>`).join('')}</div>
   </section>
@@ -1904,6 +1924,14 @@ document.addEventListener('change', ev => { if (ev.target.id === 'copia-subir' &
 document.addEventListener('dragover', ev => { const d = ev.target.closest && ev.target.closest('#drop'); if (d) { ev.preventDefault(); d.classList.add('over'); } });
 document.addEventListener('dragleave', ev => { const d = ev.target.closest && ev.target.closest('#drop'); if (d) d.classList.remove('over'); });
 document.addEventListener('drop', ev => { const d = ev.target.closest && ev.target.closest('#drop'); if (d) { ev.preventDefault(); d.classList.remove('over'); sumarArchivos(ev.dataTransfer.files); } });
+document.addEventListener('dragover', ev => { if (vistaActual() !== 'banco' || !ev.dataTransfer || ![...ev.dataTransfer.types].includes('Files')) return; ev.preventDefault(); const d = $('#banco-drop'); if (d) d.classList.add('over'); });
+document.addEventListener('dragleave', ev => { if (vistaActual() === 'banco' && !ev.relatedTarget) { const d = $('#banco-drop'); if (d) d.classList.remove('over'); } });
+document.addEventListener('drop', ev => { if (vistaActual() !== 'banco' || !ev.dataTransfer) return; ev.preventDefault(); const d = $('#banco-drop'); if (d) d.classList.remove('over'); if (ev.dataTransfer.files.length) subirExtractos([...ev.dataTransfer.files]); });
+document.addEventListener('paste', ev => {
+  if (vistaActual() !== 'banco' || !ev.clipboardData || (ev.target.closest && ev.target.closest('input, textarea'))) return;
+  if (ev.clipboardData.files.length) { ev.preventDefault(); subirExtractos([...ev.clipboardData.files]); return; }
+  const t = ev.clipboardData.getData('text/plain'); if (t) { ev.preventDefault(); pegarBanco(t); }
+});
 document.addEventListener('paste', ev => { if (vistaActual() === 'gastos' && ev.clipboardData && ev.clipboardData.files.length) { ev.preventDefault(); sumarArchivos(ev.clipboardData.files); } });
 // ---- Fotos de los artículos: se achican en el navegador y se guardan en la carpeta «fotos» de Supabase ----
 async function achicarFoto(file, max = 900) {
