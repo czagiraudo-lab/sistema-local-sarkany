@@ -102,6 +102,14 @@ span.ct-t.nuevo input + input { border-top: 1px dashed var(--accent); font-weigh
 span.ct-t.nuevo input:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ct-x { position: absolute; top: 0; right: 1px; border: 0; background: none; color: var(--muted); font-size: .9rem; line-height: 1; padding: 1px 3px; cursor: pointer; }
 .ct-mas { align-self: center; }
+.inf-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
+.inf-tile { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--surface); }
+.inf-tile.mal { border-color: var(--bad); background: var(--bad-soft); }
+.inf-tile.ok { border-color: var(--accent); background: var(--accent-soft); }
+.inf-num { font-size: 1.6rem; font-weight: 800; line-height: 1.2; margin: 2px 0; }
+.inf-msg { border-left: 4px solid var(--warn); background: var(--warn-soft); padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; }
+.inf-avance { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+@media (max-width: 600px) { .inf-tiles { grid-template-columns: 1fr; } }
 .pill.contado { background: var(--accent); color: #fff; }
 label.ct-t.ok input { font-weight: 700; color: var(--accent); }
 label.ct-t.dif .sis { text-decoration: line-through; color: var(--muted); font-weight: 400; }
@@ -876,7 +884,7 @@ function vStock() {
   const temps = [...new Set(Object.values(S.arts).filter(a => a.stock > 0).map(a => a.temp))].sort(ordenTemp);
   const an = ROL === 'analia';
   const op = (v, t) => `<option value="${v}" ${stockFiltro.temp === v ? 'selected' : ''}>${esc(t)}</option>`;
-  return `${an ? vHecho() + pendienteConteo() : ''}<section class="card"><h2>Stock</h2>
+  return `${an ? vHecho() + (informeId ? modalInforme() : '') + pendienteConteo() : ''}<section class="card"><h2>Stock</h2>
     <p class="small muted">Cargado de los Excel de Analía del 30 de noviembre (stock, STOCK - VARIOS e INDUMENTARIA), con las fotos. «Lista web» es el precio normal de la tienda online de Sarkany («Lista web Sofía», el de Sofía Sarkany) y «Promo hoy», lo que cobran hoy con descuento; se actualizan solos todos los días${webFecha()}. «No bajar de» es lo menos que se puede cobrar con tarjeta en un pago sin perder plata: cubre lo que costó, el IVA, Ingresos Brutos y la comisión. En cuotas el mínimo sube; al vender, el sistema avisa si un precio queda por debajo.${an ? ' El costo sale de la factura de Sarkany cuando la hay; si no, está estimado a partir del precio.' : ''}</p>
     <div class="fields">
       <div class="field"><label for="st-q">Buscar</label><input id="st-q" type="search" value="${esc(stockFiltro.q)}" placeholder="Modelo o color"></div>
@@ -968,7 +976,52 @@ function queControl() {
 }
 // ---- Control de stock en pantalla. Lo anotado se guarda en esta compu (localStorage) hasta confirmar.
 const CT_KEY = 'conteo-stock', IMP_KEY = 'hoja-control';
-let conteo = null, conteoHecho = null;
+let conteo = null, conteoHecho = null, informeId = null;
+function informeControl(x) {
+  const ds = (x.difs || []).map(d => ({...d, a: S.arts[d.cod]})), om = x.omitidos || [];
+  const falt = ds.filter(d => d.hay < d.antes), sobr = ds.filter(d => d.hay > d.antes);
+  const nF = falt.reduce((s, d) => s + d.antes - d.hay, 0), nS = sobr.reduce((s, d) => s + d.hay - d.antes, 0);
+  const val = (xs, k) => xs.reduce((s, d) => s + Math.abs(d.hay - d.antes) * ((d.a && d.a[k]) || 0), 0);
+  const fC = val(falt, 'costo'), fP = val(falt, 'precio'), sC = val(sobr, 'costo'), sP = val(sobr, 'precio');
+  const pares = ds.length && ds.every(d => d.a && /calzado|zapatilla/i.test(d.a.rubro));
+  const u = n => n === 1 ? (pares ? 'par' : 'unidad') : (pares ? 'pares' : 'unidades');
+  const pct = x.unidades ? Math.round(nF / (x.unidades + nF - nS) * 1000) / 10 : 0;
+  // Avance: artículos con stock que ya tienen un control.
+  const g = gruposTodos(), conSt = Object.values(g).filter(xs => xs.some(a => a.stock > 0));
+  const hechos = conSt.filter(xs => xs.some(a => a.controlado)), porRub = {};
+  conSt.filter(xs => !xs.some(a => a.controlado)).forEach(xs => { const r = xs[0].rubro || 'Otros'; porRub[r] = (porRub[r] || 0) + 1; });
+  const fila = d => { const dif = d.hay - d.antes, a = d.a; return `<tr><td><b>${esc(a ? a.nombre : d.cod)}</b>${a ? ' · ' + esc(a.color) : ''}<div class="small muted">Talle ${esc(a ? a.talle : '')}${d.nuevo ? ' · no figuraba' : ''}</div></td>
+    <td class="num">${d.nuevo ? '—' : d.antes}</td><td class="num"><b>${d.hay}</b></td><td class="num" style="color:${dif < 0 ? 'var(--bad)' : 'var(--accent)'}"><b>${dif > 0 ? '+' + dif : dif}</b></td><td class="num">${a ? fmtP(Math.abs(dif) * a.costo) : ''}</td></tr>`; };
+  const orden = xs => xs.slice().sort((p, q) => (p.a ? p.a.nombre + p.a.color : p.cod).localeCompare(q.a ? q.a.nombre + q.a.color : q.cod) || (p.a && q.a ? ordT(p.a.talle) - ordT(q.a.talle) : 0));
+  return `<div class="spread"><h2 id="inf-titulo" style="margin:0">Informe del control de stock</h2><button type="button" class="btn small" id="inf-cerrar">Cerrar</button></div>
+    <p class="muted" style="margin:4px 0 12px">Contado el <b>${fechaLarga(s2d(x.contado))}</b> por ${esc(x.por || '')} · ${esc(x.que || '')} · ${x.articulos} artículos, ${x.unidades} ${u(x.unidades)} contadas.</p>
+    <div class="inf-tiles">
+      <div class="inf-tile mal"><div class="small">Faltaron</div><div class="inf-num">${nF} ${u(nF)}</div><div class="small">${nF ? `Al costo <b>${fmtP(fC)}</b><br>A precio de venta <b>${fmtP(fP)}</b>` : 'No faltó nada'}</div></div>
+      <div class="inf-tile ok"><div class="small">Sobraron</div><div class="inf-num">${nS} ${u(nS)}</div><div class="small">${nS ? `Al costo <b>${fmtP(sC)}</b><br>A precio de venta <b>${fmtP(sP)}</b>` : 'No sobró nada'}</div></div>
+      <div class="inf-tile"><div class="small">Diferencia neta</div><div class="inf-num" style="color:${nS - nF < 0 ? 'var(--bad)' : 'var(--ink)'}">${nS - nF > 0 ? '+' : ''}${nS - nF} ${u(Math.abs(nS - nF))}</div><div class="small">Al costo <b>${fmt(sC - fC)}</b><br>${ds.length} ${ds.length === 1 ? 'talle corregido' : 'talles corregidos'}</div></div>
+    </div>
+    ${nF ? `<div class="inf-msg"><b>Por qué importa:</b> ${nF === 1 ? 'el par que faltó salió' : `los ${nF} ${u(nF)} que faltaron salieron`} del local sin quedar anotados${pct ? ` (${String(pct).replace('.', ',')} % de lo que había)` : ''}. Pueden ser ventas o cambios que no se cargaron, o errores que venían del Excel. A precio de venta son <b>${fmtP(fP)}</b> que no aparecen en ninguna caja. Si cada venta y cada cambio se cargan en el sistema, en el próximo control esto tiene que dar cero.</div>` : nS ? `<div class="inf-msg"><b>Todo bien:</b> no faltó nada. Lo que sobró casi siempre es mercadería que el Excel tenía mal o un cambio que no se anotó.</div>` : `<div class="inf-msg"><b>Perfecto:</b> todo lo que contaste coincide con el sistema.</div>`}
+    ${ds.length ? `<div class="tablewrap modal-movs"><table><thead><tr><th>Artículo</th><th class="num">Decía</th><th class="num">Había</th><th class="num">Dif.</th><th class="num">Al costo</th></tr></thead><tbody>
+      ${falt.length ? `<tr class="ct-rub"><td colspan="5">Faltaron</td></tr>${orden(falt).map(fila).join('')}` : ''}
+      ${sobr.length ? `<tr class="ct-rub"><td colspan="5">Sobraron</td></tr>${orden(sobr).map(fila).join('')}` : ''}</tbody></table></div>` : ''}
+    ${om.length ? `<p class="small" style="color:var(--warn)">Sin tocar porque se vendió mientras se contaba: ${om.map(d => esc(descCod(d.cod))).join(' · ')}.</p>` : ''}
+    ${x.nota ? `<p class="small"><b>Nota:</b> ${esc(x.nota)}</p>` : ''}
+    <div class="inf-avance"><b>Cuánto del local ya está controlado:</b> ${hechos.length} de ${conSt.length} artículos con stock (${conSt.length ? Math.round(hechos.length / conSt.length * 100) : 0} %).
+      <div class="equi-barra" style="margin:6px 0"><i style="width:${conSt.length ? Math.round(hechos.length / conSt.length * 100) : 0}%"></i></div>
+      ${Object.keys(porRub).length ? `<span class="small muted">Falta contar: ${Object.entries(porRub).sort((p, q) => q[1] - p[1]).map(([r, n]) => `${esc(r)} (${n})`).join(', ')}.</span>` : '<span class="small">¡Ya está todo el local controlado!</span>'}</div>`;
+}
+function modalInforme() {
+  const x = (S.controles || []).find(c => c.id === informeId); if (!x) return '';
+  return `<div class="modal-fondo"><section class="card modal" role="dialog" aria-modal="true" aria-labelledby="inf-titulo">${informeControl(x)}</section></div>`;
+}
+function cerrarInforme() { informeId = null; render(); }
+document.addEventListener('click', ev => {
+  if (informeId && ev.target.classList && ev.target.classList.contains('modal-fondo')) { cerrarInforme(); return; }
+  const b = ev.target.closest && ev.target.closest('#inf-cerrar,[data-ver-informe]'); if (!b) return;
+  if (b.id === 'inf-cerrar') { cerrarInforme(); return; }
+  ev.preventDefault(); informeId = Number(b.dataset.verInforme); render();
+});
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && informeId) cerrarInforme(); });
 try { conteo = JSON.parse(localStorage.getItem(CT_KEY) || 'null'); if (conteo) conteo.borrar = false; } catch (e) { conteo = null; }
 function guardarConteo() { try { if (conteo) localStorage.setItem(CT_KEY, JSON.stringify(conteo)); else localStorage.removeItem(CT_KEY); } catch (e) {} }
 function gruposTodos() { const g = {}; for (const a of Object.values(S.arts)) (g[claveArt(a)] = g[claveArt(a)] || []).push(a); return g; }
@@ -1045,7 +1098,7 @@ async function confirmarConteo() {
   if (!items.length) { aviso('Todavía no escribiste ningún número.', true); return; }
   const b = $('#ct-confirmar'); if (b) { b.disabled = true; b.textContent = 'Ajustando…'; }
   let r; try { r = await grabar(db.rpc('ajustar_stock', {p_contado: c.fecha, p_que: c.que, p_nota: c.nota, p_items: items})); } catch (e) { return; }
-  conteo = null; guardarConteo(); conteoHecho = r || {difs: [], omitidos: []};
+  conteo = null; guardarConteo(); conteoHecho = null; informeId = r && r.id ? Number(r.id) : null;
   await recargar(); window.scrollTo(0, 0);
   aviso(conteoHecho.difs.length ? (conteoHecho.difs.length === 1 ? 'Listo: se ajustó 1 talle.' : `Listo: se ajustaron ${conteoHecho.difs.length} talles.`) : 'Listo: quedó anotado el control.');
 }
@@ -1070,9 +1123,9 @@ function vControles() {
   const cs = (S.controles || []).slice().sort((a, b) => b.id - a.id);
   if (!cs.length) return '<p class="small muted" style="margin:8px 0 0">Todavía no se hizo ningún control de stock en el sistema.</p>';
   const u = cs[0];
-  return `<details class="ct-hist"><summary><b>Último control:</b> contado el ${fechaCorta(u.contado)}, ajustado el ${horaTs(u.ajustado)} por ${esc(u.por || '')} · ${esc(u.que || '')}, ${u.articulos} artículos · ${lineaControl(u)}</summary>
+  return `<details class="ct-hist"><summary><b>Último control:</b> contado el ${fechaCorta(u.contado)}, ajustado el ${horaTs(u.ajustado)} por ${esc(u.por || '')} · ${esc(u.que || '')}, ${u.articulos} artículos · ${lineaControl(u)} <button type="button" class="btn small" data-ver-informe="${u.id}">Ver informe</button></summary>
     <div class="tablewrap"><table><thead><tr><th>Contado</th><th>Ajustado</th><th>Qué se contó</th><th>Qué cambió</th></tr></thead><tbody>
-    ${cs.map(x => `<tr><td>${fechaCorta(x.contado)}</td><td>${horaTs(x.ajustado)}<div class="small muted">${esc(x.por || '')}</div></td><td>${esc(x.que || '')}<div class="small muted">${x.articulos} artículos, ${x.unidades} unidades</div></td>
+    ${cs.map(x => `<tr><td>${fechaCorta(x.contado)}<div><button type="button" class="btn small" data-ver-informe="${x.id}">Ver informe</button></div></td><td>${horaTs(x.ajustado)}<div class="small muted">${esc(x.por || '')}</div></td><td>${esc(x.que || '')}<div class="small muted">${x.articulos} artículos, ${x.unidades} unidades</div></td>
       <td>${lineaControl(x)}${(x.difs || []).length ? `<div class="small muted">${x.difs.map(d => esc(descCod(d.cod)) + ': ' + (d.nuevo ? 'no figuraba → ' : d.antes + ' → ') + d.hay).join(' · ')}</div>` : ''}${(x.omitidos || []).length ? `<div class="small" style="color:var(--warn)">Sin tocar porque se vendió mientras se contaba: ${x.omitidos.map(d => esc(descCod(d.cod))).join(' · ')}</div>` : ''}${x.nota ? `<div class="small"><b>Nota:</b> ${esc(x.nota)}</div>` : ''}</td></tr>`).join('')}
     </tbody></table></div></details>`;
 }
