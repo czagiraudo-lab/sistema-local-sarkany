@@ -995,7 +995,7 @@ function difsConteo() { return Object.entries(conteo.vals).map(([cod, v]) => ({c
 const faltanSobran = ds => [ds.reduce((s, x) => s + Math.max(0, x.a.stock - x.hay), 0), ds.reduce((s, x) => s + Math.max(0, x.hay - x.a.stock), 0)];
 function resumenConteo() {
   const ds = difsConteo(), [f, so] = faltanSobran(ds), todos = gruposConteo().flat(), n = todos.filter(a => conteo.vals[a.cod]).length, nn = nuevosConteo().filter(x => !x.ya).length;
-  return `Contaste <b>${n}</b> de <b>${todos.length}</b> talles` + (nn ? ` · <b>${nn}</b> ${nn === 1 ? 'talle que no figuraba' : 'talles que no figuraban'}` : '') + (ds.length ? ` · <b>${ds.length}</b> con diferencia${f ? ` (${f === 1 ? 'falta' : 'faltan'} <b>${f}</b>${so ? ', ' : ')'}` : ''}${so ? `${f ? '' : ' ('}${so === 1 ? 'sobra' : 'sobran'} <b>${so}</b>)` : ''}` : n ? ' · todo coincide' : '');
+  return `Contaste <b>${n}</b> de <b>${todos.length}</b> talles` + (nn ? ` · <b>${nn}</b> ${nn === 1 ? 'talle que no figuraba' : 'talles que no figuraban'}` : '') + (ds.length ? ` · <b>${ds.length}</b> con diferencia${f ? ` (${f === 1 ? 'falta' : 'faltan'} <b>${f}</b>${so ? ', ' : ')'}` : ''}${so ? `${f ? '' : ' ('}${so === 1 ? 'sobra' : 'sobran'} <b>${so}</b>)` : ''}` : n && !nn ? ' · todo coincide' : '');
 }
 function vConteo() {
   const c = conteo, grupos = gruposConteo();
@@ -1035,7 +1035,7 @@ function vConteoRevisar(grupos) {
     ${!hechos.length && !nok.length ? '' : ds.length || nok.length ? tabla + `<p>${f ? `${f === 1 ? 'Falta' : 'Faltan'} <b>${f}</b> ${f === 1 ? 'unidad' : 'unidades'}` : ''}${f && so ? ' y ' : ''}${so ? `${f ? 's' : 'S'}${so === 1 ? 'obra' : 'obran'} <b>${so}</b>` : ''}${Math.abs(vf) >= 1 ? ` · al costo, ${vf > 0 ? 'faltan' : 'sobran'} ${fmt(Math.abs(vf))}` : ''}.</p>` : '<p class="big">Todo lo que contaste coincide con el sistema.</p>'}
     ${c.nota.trim() ? `<p class="small"><b>Nota:</b> ${esc(c.nota)}</p>` : ''}
     ${nok.length ? `<p class="small muted">${nok.length === 1 ? 'El talle que no figuraba se agrega' : 'Los talles que no figuraban se agregan'} al stock con el mismo precio, costo, foto y temporada que el resto del artículo.</p>` : ''}
-    ${hechos.length || nok.length ? `<p class="small muted">Al confirmar, ${ds.length ? 'el stock de los talles con diferencia pasa a ser lo que contaste, y ' : ''}los ${hechos.length} talles que contaste quedan marcados como contados el ${fechaCorta(c.fecha)}. Si alguno se vendió mientras contabas, ése no se toca y te avisa.</p>` : ''}
+    ${hechos.length || nok.length ? `<p class="small muted">Al confirmar, ${ds.length ? 'el stock de los talles con diferencia pasa a ser lo que contaste, y ' : ''}${hechos.length === 1 ? 'el talle que contaste queda marcado como contado' : `los ${hechos.length} talles que contaste quedan marcados como contados`} el ${fechaCorta(c.fecha)}. Si alguno se vendió mientras contabas, ése no se toca y te avisa.</p>` : ''}
     <div class="row">${hechos.length || nok.length ? `<button type="button" class="btn primary" id="ct-confirmar">${ds.length || nok.length ? 'Confirmar y ajustar el stock' : 'Confirmar: está todo bien'}</button>` : ''}<button type="button" class="btn" id="ct-volver">Volver al conteo</button></div></section>`;
 }
 async function confirmarConteo() {
