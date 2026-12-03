@@ -118,6 +118,7 @@ body.con-modal { overflow: hidden; }
 .equi-tile.ok { background: var(--accent-soft); border-color: transparent; }
 .equi-tile.mal { background: var(--bad-soft); border-color: transparent; }
 .equi-tile.mal .equi-est { color: var(--bad); font-weight: 600; }
+.grid2[hidden] { display: none; }
 .pill.gray { background: color-mix(in srgb, var(--muted) 15%, transparent); color: var(--muted); }
 
 .bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; align-items: end; height: 120px; }
@@ -1836,7 +1837,7 @@ function serieReal() {
 function graficoProy(conTitulo) {
   if (faltaParaResultado().length) return '';
   const p = datosProy(); if (!p.pRest || !p.a.costo) return '';
-  const real = serieReal(), W = 760, H = 270, ml = 58, mr = 150, mt = 16, mb = 30;
+  const real = serieReal(), angosto = window.innerWidth < 600, W = angosto ? 360 : 760, H = angosto ? 260 : 270, ml = angosto ? 46 : 58, mr = angosto ? 104 : 150, mt = 16, mb = 30;
   const t0 = T.ini.getTime(), t1 = T.fin.getTime(), th = real[real.length - 1].d.getTime();
   const x = d => ml + ((d.getTime ? d.getTime() : d) - t0) / (t1 - t0) * (W - ml - mr);
   const vals = real.map(q => q.v).concat([p.finRitmo, p.finTodo, 0]);
