@@ -108,6 +108,16 @@ tr.ct-rub td { font-weight: 700; font-family: var(--font-display); padding-top: 
 .modal { width: min(760px, 100%); box-shadow: 0 10px 40px rgba(0,0,0,.25); }
 .modal-movs { max-height: 42vh; overflow-y: auto; }
 body.con-modal { overflow: hidden; }
+.equi { border: 2px solid var(--accent); background: linear-gradient(180deg, var(--accent-soft), var(--surface) 75%); }
+.equi-num { font-size: clamp(2.1rem, 8vw, 2.9rem); font-weight: 700; color: var(--accent); line-height: 1.05; }
+.equi-sub { color: var(--muted); }
+.equi-barra { height: 14px; border-radius: 99px; background: var(--line); overflow: hidden; margin-top: 6px; }
+.equi-barra i { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+.equi-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.equi-tile { border-radius: 10px; padding: 12px; background: var(--surface); border: 1px solid var(--line); }
+.equi-tile.ok { background: var(--accent-soft); border-color: transparent; }
+.equi-tile.mal { background: var(--bad-soft); border-color: transparent; }
+.equi-tile.mal .equi-est { color: var(--bad); font-weight: 600; }
 .pill.gray { background: color-mix(in srgb, var(--muted) 15%, transparent); color: var(--muted); }
 
 .bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; align-items: end; height: 120px; }
@@ -425,7 +435,7 @@ async function grabar(consulta) {
 }
 async function recargar() {
   if (d2s(new Date()) !== d2s(HOY)) { location.reload(); return; }
-  try { await cargar(); render(); } catch (e) { aviso('No se pudieron traer los datos: ' + textoError(e), true); }
+  try { await cargar(); ultimaCarga = new Date(); render(); } catch (e) { aviso('No se pudieron traer los datos: ' + textoError(e), true); }
 }
 const editando = () => { const a = document.activeElement; return carrito.length > 0 || ultimo || stockEdit || anulando || corrigiendo || cancelandoRes || (conteo && !conteo.pausa && vistaActual() === 'stock') || (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)); };
 function bajarCopia() {
@@ -465,12 +475,23 @@ function equilibrio(totHoy) {
   const hT = habiles(T.ini, T.fin), hYa = habiles(T.ini, ayer), hoyAbre = HOY.getDay() !== 0, hRest = habiles(HOY, T.fin);
   const diario = e.gTot / hT / r, prom = hYa ? hasta.ventas / hYa : 0;
   const falta = Math.max(0, e.gTot - todo.margen), necesita = hRest ? falta / r / hRest : 0;
-  return `<section class="card"><div class="spread"><h3>Venta de equilibrio</h3><span class="pill gray">Sólo la ves vos</span></div>
-    <div class="grid3"><div><div class="label">Para no perder, hay que vender por día</div><div class="big num">${fmt(diario)}</div><div class="small muted">De lunes a sábado (${hT} días de venta en la temporada)</div></div>
-    <div><div class="label">Hasta ayer se vendió por día</div><div class="big num">${fmt(prom)}</div><div class="small">${prom >= diario ? '<span class="pill">Por encima del equilibrio</span>' : `<span class="pill warn">Faltan ${fmt(diario - prom)} por día</span>`}</div></div>
-    <div><div class="label">Para cerrar la temporada sin pérdida, desde hoy</div><div class="big num">${falta > 0 ? fmt(necesita) : '—'}</div><div class="small muted">${falta > 0 ? `por día, en los ${hRest} días de venta que quedan` : 'Los gastos de la temporada ya están cubiertos'}</div></div></div>
-    ${hoyAbre ? `<div class="note">Hoy llevás <b class="num">${fmt(totHoy)}</b>: ${totHoy >= diario ? 'ya pasaste el equilibrio del día.' : `faltan ${fmt(diario - totHoy)} para el equilibrio del día.`}</div>` : ''}
-    <p class="small muted">Es lo que hay que vender para pagar el alquiler, los gastos, tu sueldo y el de Lia, con aguinaldo: unos ${fmt(e.gTot / hT)} por día de venta (los meses que faltan, estimados con el promedio). De cada $ 100 que se venden quedan $ ${Math.round(r * 100)} para eso, después de pagar la mercadería, el IVA, Ingresos Brutos y las comisiones.</p></section>`;
+  return `<section class="card equi"><div class="spread"><div class="label">Venta de equilibrio</div><span class="pill gray">Sólo la ves vos</span></div>
+    <div><div class="equi-num num">${fmtP(diario)}</div><div class="equi-sub">por día, de lunes a sábado, para no perder plata</div></div>
+    ${hoyAbre ? `<div><div class="spread small" style="gap:8px"><span>Hoy llevás <b class="num">${fmtP(totHoy)}</b></span><span>${totHoy >= diario ? '<b>Equilibrio del día cubierto</b>' : 'Faltan <b class="num">' + fmtP(diario - totHoy) + '</b>'}</span></div><div class="equi-barra" role="img" aria-label="Hoy llevás el ${Math.round(totHoy / diario * 100)} % del equilibrio del día"><i style="width:${Math.min(100, totHoy / diario * 100)}%"></i></div></div>` : '<div class="small muted">Hoy es domingo: el local está cerrado.</div>'}
+    <div class="equi-tiles">
+      <div class="equi-tile ${prom >= diario ? 'ok' : 'mal'}"><div class="label">Se vendió por día, hasta ayer</div><div class="big num">${fmtP(prom)}</div><div class="small equi-est">${prom >= diario ? 'Por encima del equilibrio' : `${Math.round((1 - prom / diario) * 100)} % abajo: faltan ${fmtP(diario - prom)} por día`}</div></div>
+      <div class="equi-tile"><div class="label">Para cerrar la temporada sin pérdida</div><div class="big num">${falta > 0 ? fmtP(necesita) : '—'}</div><div class="small muted">${falta > 0 ? `por día desde hoy, en los ${hRest} días de venta que quedan` : 'Los gastos de la temporada ya están cubiertos'}</div></div>
+    </div>
+    <p class="small muted">Es lo que hay que vender para pagar el alquiler, los gastos, tu sueldo y el de Lia, con aguinaldo: unos ${fmtP(e.gTot / hT)} por día de venta (los meses que faltan, estimados con el promedio). De cada $ 100 que se venden quedan $ ${Math.round(r * 100)} para eso, después de pagar la mercadería, el IVA, Ingresos Brutos y las comisiones.</p></section>`;
+}
+const APP_RESUMEN = /\/resumen(\/|\/index\.html)?$/.test(location.pathname);
+if (APP_RESUMEN) { document.title = 'Resumen del local · Sarkany Villa María'; const h1 = document.querySelector('.brand h1'); if (h1) h1.textContent = 'Resumen del local'; }
+let ultimaCarga = new Date();
+const hhmm = d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+function pieResumen() { return `<p class="small muted" style="text-align:center">Actualizado a las ${hhmm(ultimaCarga)}. Se actualiza sola cada 5 minutos. · <a href="../">Abrir el sistema completo</a></p>`; }
+if (APP_RESUMEN) {
+  setInterval(() => { if (!document.hidden && S && PERFIL) recargar(); }, 5 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && S && PERFIL && Date.now() - ultimaCarga > 60 * 1000) recargar(); });
 }
 function vInicio() {
   const ventasHoy = S.ventas.filter(v => v.fecha === d2s(HOY) && esVentaReal(v));
@@ -509,10 +530,11 @@ function vInicio() {
     <div><div class="track"><div class="fill" style="width:${falta.length ? 0 : pctPag}%"></div><div class="hoy" style="left:${pctHoy}%"></div></div>
     <div class="track-labels"><span>${fechaLarga(T.ini)}</span><span>Hoy</span><span>${fechaLarga(T.fin)}</span></div></div>
   </section>
+  ${equilibrio(totHoy)}
   ${gp ? `<section class="card">${gp}</section>` : ''}
   ${comparacion}
-  ${equilibrio(totHoy)}
-  <div class="grid2">
+  ${APP_RESUMEN ? pieResumen() : ''}
+  <div class="grid2"${APP_RESUMEN ? ' hidden' : ''}>
     <section class="card"><h3>Tu mercadería guardada</h3>
       <div><div class="label">De esta temporada, al costo</div><div class="big num">${fmt(stockT)}</div></div>
       <div><div class="label">Stock viejo, al costo</div><div class="num">${fmt(stockV)}</div></div>
@@ -1881,6 +1903,13 @@ function render() {
   if (!PERFIL || !S) { $('#tabs').innerHTML = ''; $('#usuario').innerHTML = ''; $('#view').innerHTML = vEntrada(); return; }
   $('#usuario').innerHTML = (PERFIL.rol === 'admin' ? `<div class="rol" role="group" aria-label="Qué vista usar"><button type="button" data-rol="analia" aria-pressed="${ROL === 'analia'}">${esc(PERFIL.nombre)}</button><button type="button" data-rol="empleada" aria-pressed="${ROL === 'empleada'}">Vista de Lia</button></div>` : `<span class="small">${esc(PERFIL.nombre)}</span>`)
     + (INSTALAR && !instalado() ? `<button type="button" class="btn small primary" id="instalar">Instalar en esta PC</button>` : '') + (ROL === 'empleada' ? '' : `<button type="button" class="btn small" id="salir">Salir</button>`);
+  if (APP_RESUMEN) {
+    $('#tabs').innerHTML = '';
+    if (PERFIL.rol !== 'admin') { $('#usuario').innerHTML = ''; $('#view').innerHTML = '<section class="card entrada"><h2>Resumen del local</h2><p>Esta app es sólo para Analía y Pablo.</p><p><a href="../">Abrir el sistema del local</a></p></section>'; return; }
+    ROL = 'analia';
+    $('#usuario').innerHTML = (INSTALAR && !instalado() ? '<button type="button" class="btn small primary" id="instalar">Instalar en el celular</button>' : '') + '<button type="button" class="btn small" id="app-actualizar">Actualizar</button>';
+    $('#view').innerHTML = vInicio(); return;
+  }
   const actual = vistaActual();
   $('#tabs').innerHTML = VISTAS.filter(v => v.roles.includes(ROL)).map(v => `<a href="#${v.id}" ${v.id === actual ? 'aria-current="page"' : ''}>${v.nombre}</a>`).join('');
   const html = {inicio: vInicio, vender: vVender, caja: vCaja, stock: vStock, temporada: vTemporada, compras: vCompras, banco: vBanco, gastos: vGastos, cuentas: vCuentas}[actual]();
@@ -2032,6 +2061,7 @@ document.addEventListener('click', ev => {
   if (t.dataset.cta) { ctaTab = t.dataset.cta; render(); return; }
   if (t.dataset.cliente) { ctaCliente = t.dataset.cliente; render(); setTimeout(() => { const i = $('#cli-pago'); if (i) i.focus(); }, 0); return; }
   if (t.id === 'cli-cerrar') { cerrarCta(); return; }
+  if (t.id === 'app-actualizar') { t.disabled = true; recargar().then(() => aviso('Actualizado.')); return; }
   if (t.id === 'cli-pagar') { pagarCuenta(t); return; }
   if (t.id === 'emp-lleva') { retiroMerca('empleada', $('#emp-art').value, num($('#emp-precio').value)); return; }
   if (t.id === 'emp-pagar') { const m = num($('#emp-pago').value); if (m > 0) anotarCuenta('empleada', null, {fecha: d2s(HOY), detalle: 'Descontado del sueldo', cargo: 0, pago: m}); return; }
