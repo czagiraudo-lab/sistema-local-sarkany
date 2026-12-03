@@ -242,7 +242,8 @@ const $ = s => document.querySelector(s);
 const fmtIn = n => (Math.round(Number(n) * 100) / 100).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const fmt = n => (n < 0 ? '− $ ' : '$ ') + fmtIn(Math.abs(n));
 // Lee un monto escrito a la manera argentina: 1.200.000,50
-const num = x => { const t = String(x == null ? '' : x).replace(/[$\s]/g, '').replace(/\./g, '').replace(',', '.'); return t === '' ? NaN : Number(t); };
+const num = x => { let t = String(x == null ? '' : x).replace(/[$\s]/g, ''); if (!t.includes(',') && /\.\d{1,2}$/.test(t)) { const k = t.lastIndexOf('.'); t = t.slice(0, k) + ',' + t.slice(k + 1); } t = t.replace(/\./g, '').replace(',', '.'); return t === '' ? NaN : Number(t); };
+document.addEventListener('keydown', ev => { const i = ev.target; if (ev.code !== 'NumpadDecimal' || !i.matches || !i.matches('[data-monto]') || ev.ctrlKey || ev.altKey) return; ev.preventDefault(); const a = i.selectionStart, b = i.selectionEnd; i.setRangeText(',', a, b, 'end'); i.dispatchEvent(new Event('input', {bubbles: true})); });
 const d2s = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const s2d = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
