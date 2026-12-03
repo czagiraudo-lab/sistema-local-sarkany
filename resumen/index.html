@@ -394,12 +394,12 @@ async function cargar() {
     traerTodo('articulos', 'cod'), traerTodo('ventas', 'creado_en'), traerTodo('cierres', 'fecha'), traerTodo('cuentas', 'fecha'),
     solo('retiros', 'fecha'), solo('usos', 'fecha'), solo('gastos', 'fecha'), solo('fijos', 'orden'), solo('recibos', 'mes'),
     solo('facturas', 'fecha'), solo('echeqs', 'fecha'), solo('banco_movs', 'id'), solo('banco_info'), solo('config'), solo('sarkany_cta', 'orden')]);
-  const x = {v: 1, arts: {}, ventas: [], cierres: {}, retiros: [], usos: [], gastos: [], fijos: [], recibos: [], facturas: [], echeqs: [], ctas: {clientes: {}, empleada: [], analia: []}, banco: {}};
+  const x = {v: 1, arts: {}, ventas: [], cierres: {}, retiros: [], usos: [], gastos: [], fijos: [], recibos: [], facturas: [], echeqs: [], ctas: {clientes: {}, empleada: [], analia: [], emilio: []}, banco: {}};
   arts.forEach(a => { x.arts[a.cod] = {cod: a.cod, grupo: a.grupo, rubro: a.rubro, nombre: a.nombre, color: a.color || '', talle: a.talle || '', temp: a.temp || '', precio: nn(a.precio), ef: nn(a.ef), stock: a.stock, lista: nn(a.lista), costo: nn(a.costo), costoEst: a.costo_est, base: a.base, compradas: a.compradas, ingreso: a.ingreso, foto: a.foto, obs: a.obs || [], hoja: a.hoja, sk: a.sk, controlado: a.controlado || ''}; });
   x.anuladas = ventas.filter(v => v.anulada_en).map(v => ({id: v.id, nro: v.nro, fecha: v.fecha, hora: v.hora, vendio: v.vendio, items: v.items || [], en: v.anulada_en, por: v.anulada_por, motivo: v.anulada_motivo}));
   x.ventas = ventas.filter(v => !v.anulada_en).map(v => ({id: v.id, fecha: v.fecha, hora: v.hora, items: (v.items || []).map(i => ({cod: i.cod, cant: Number(i.cant || 1), precio: Number(i.precio), lista: i.lista == null ? null : Number(i.lista), ef: i.ef == null ? null : Number(i.ef), desc: i.desc || '', costo: i.costo == null ? null : Number(i.costo), temp: i.temp == null ? null : i.temp})), medio: v.medio, cuotas: v.cuotas, comp: v.comp, nro: v.nro, vendio: v.vendio, cliente: v.cliente, motivo: v.motivo || '', tarjeta: v.tarjeta || '', cupon: v.cupon || '', en: v.creado_en || '', hist: !!v.hist})).filter(v => v.items.every(i => x.arts[i.cod] || i.desc));
   cierres.forEach(c => { x.cierres[c.fecha] = {posnet: nn(c.posnet), mp: nn(c.mp), efectivo: nn(c.efectivo), transf: nn(c.transf), estado: c.estado}; });
-  cuentas.forEach(c => { const m = {id: c.id, fecha: c.fecha, detalle: c.detalle || '', cargo: nn(c.cargo), pago: nn(c.pago)}; if (c.tipo === 'cliente') (x.ctas.clientes[c.cliente] = x.ctas.clientes[c.cliente] || []).push(m); else x.ctas[c.tipo].push(m); });
+  cuentas.forEach(c => { const m = {id: c.id, fecha: c.fecha, detalle: c.detalle || '', cargo: nn(c.cargo), pago: nn(c.pago)}; if (c.tipo === 'cliente') (x.ctas.clientes[c.cliente] = x.ctas.clientes[c.cliente] || []).push(m); else (x.ctas[c.tipo] = x.ctas[c.tipo] || []).push(m); });
   x.retiros = retiros.map(r => ({id: r.id, fecha: r.fecha, monto: nn(r.monto)}));
   x.usos = usos.map(u => ({id: u.id, fecha: u.fecha, monto: nn(u.monto), destino: u.destino, detalle: u.detalle || ''}));
   x.gastos = gastos.map(g => ({id: g.id, fecha: g.fecha, concepto: g.concepto, monto: nn(g.monto), tipo: g.tipo, mes: g.mes}));
@@ -1780,10 +1780,62 @@ function tablaMovs(movs) {
   const filas = [...movs].sort((a, b) => a.fecha < b.fecha ? -1 : 1).map(m => { acc += m.cargo - m.pago; return `<tr><td>${fechaCorta(m.fecha)}</td><td>${esc(m.detalle)}</td><td class="num">${m.cargo ? fmt(m.cargo) : ''}</td><td class="num">${m.pago ? fmt(m.pago) : ''}</td><td class="num">${fmt(acc)}</td></tr>`; }).reverse();
   return `<div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Detalle</th><th class="num">Debe</th><th class="num">Pagó</th><th class="num">Saldo</th></tr></thead><tbody>${filas.join('')}</tbody></table></div>`;
 }
+let emiTodo = false;
+const fechaAnio = s => { const [y, m, d] = s.split('-'); return +d + '/' + +m + '/' + y; };
+function vEmilio() {
+  const ms = [...(S.ctas.emilio || [])].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  let acc = 0; const filas = ms.map(m => { acc += m.cargo - m.pago; return {m, s: acc}; }).reverse();
+  const sal = Math.round(acc * 100) / 100, anio = String(HOY.getFullYear()), deAnio = ms.filter(m => m.fecha.startsWith(anio));
+  const puso = deAnio.reduce((t, m) => t + m.cargo, 0), dio = deAnio.reduce((t, m) => t + m.pago, 0);
+  const ver = emiTodo ? filas : filas.slice(0, 40);
+  const cab = sal < -0.5 ? ['Tenés a favor con Don Emilio', fmt(-sal), 'Es plata tuya que tiene él. De ahí va pagando el estudio contable, la alarma y lo que le pidas.']
+    : sal > 0.5 ? ['Le debés a Don Emilio', fmt(sal), 'Es lo que puso o pagó por vos y todavía no le devolviste.'] : ['Están a mano', fmt(0), ''];
+  return `<section class="card"><div class="spread"><h3>Cuenta con Don Emilio</h3><span class="pill gray">Sólo la ves vos</span></div>
+    <div class="grid3"><div><div class="label">${cab[0]}</div><div class="big num">${cab[1]}</div>${cab[2] ? `<div class="small muted">${cab[2]}</div>` : ''}</div>
+    <div><div class="label">En ${anio} puso o pagó por vos</div><div class="big num">${fmt(puso)}</div></div>
+    <div><div class="label">En ${anio} le diste</div><div class="big num">${fmt(dio)}</div></div></div></section>
+  <section class="card"><h3>Anotar un movimiento</h3>
+    <div class="fields" style="align-items:end"><div class="field" style="max-width:170px"><label for="emi-fecha">Fecha</label><input id="emi-fecha" type="date" value="${d2s(HOY)}" max="${d2s(HOY)}"></div>
+    <div class="field"><label for="emi-det">Detalle</label><input id="emi-det" type="text" autocomplete="off" placeholder="Ej.: Estudio PCE, alarma, devolución"></div>
+    <div class="field" style="max-width:180px"><label for="emi-monto">Monto</label><input id="emi-monto" type="text" inputmode="decimal" autocomplete="off" data-monto></div></div>
+    <label class="small" style="display:flex;gap:8px;align-items:center;margin:4px 0 8px"><input type="checkbox" id="emi-gasto"> Es un gasto del local: anotarlo también en Gastos, en el mes de la fecha</label>
+    <div class="row"><button type="button" class="btn primary" data-emi="puso">Lo puso o pagó Don Emilio</button><button type="button" class="btn" data-emi="dio">Le di plata a Don Emilio</button></div>
+    <p class="small muted">«Lo puso o pagó Don Emilio» suma: un préstamo, un pago a Sarkany, el estudio contable, la alarma. «Le di plata» resta: una devolución o plata que le dejás para que pague cosas. No cambia la caja del día.</p></section>
+  <section class="card"><div class="spread"><h3>Movimientos</h3><span class="small muted">${ms.length} desde ${ms.length ? fechaAnio(ms[0].fecha) : '—'}</span></div>
+    ${ms.length ? `<div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Detalle</th><th class="num">Puso Don Emilio</th><th class="num">Le diste</th><th class="num">Saldo</th><th></th></tr></thead><tbody>
+    ${ver.map(({m, s}) => `<tr><td>${fechaAnio(m.fecha)}</td><td>${esc(m.detalle)}</td><td class="num">${m.cargo ? fmt(m.cargo) : ''}</td><td class="num">${m.pago ? fmt(m.pago) : ''}</td><td class="num">${fmt(s)}</td><td>${/^emilio-0/.test(m.id) ? '' : `<button type="button" class="btn small" data-emi-borrar="${esc(m.id)}">Borrar</button>`}</td></tr>`).join('')}
+    </tbody></table></div>
+    ${filas.length > 40 ? `<div class="row"><button type="button" class="btn small" data-emi-todo="1">${emiTodo ? 'Ver sólo los últimos 40' : 'Ver los ' + filas.length + ' movimientos'}</button></div>` : ''}
+    <p class="small muted">Lo más nuevo arriba. El saldo va con el mismo signo que la planilla de Don Emilio: en negativo es a tu favor.</p>` : '<p class="empty">Sin movimientos.</p>'}</section>`;
+}
+async function anotarEmilio(b) {
+  const f = ($('#emi-fecha') || {}).value || '', di = $('#emi-det'), det = di ? di.value.trim() : '', mi = $('#emi-monto'), m = Math.round(num(mi ? mi.value : '') * 100) / 100;
+  if (!f || f > d2s(HOY)) { aviso('Poné la fecha.', true); return; }
+  if (!det) { aviso('Escribí el detalle.', true); if (di) di.focus(); return; }
+  if (!(m > 0)) { aviso('Poné el monto.', true); if (mi) mi.focus(); return; }
+  const puso = b.dataset.emi === 'puso', gasto = !!($('#emi-gasto') && $('#emi-gasto').checked);
+  const mov = {id: 'emilio-' + Date.now(), fecha: f, detalle: det, cargo: puso ? m : 0, pago: puso ? 0 : m};
+  b.disabled = true;
+  try { await grabar(db.from('cuentas').insert({tipo: 'emilio', ...mov})); } catch (e) { b.disabled = false; return; }
+  (S.ctas.emilio = S.ctas.emilio || []).push(mov);
+  if (gasto) agregarFila('gastos', S.gastos, {fecha: f, concepto: det, monto: m, tipo: 'variable', mes: f.slice(0, 7) + '-01'});
+  else { render(); aviso('Anotado en la cuenta con Don Emilio.'); }
+}
+function borrarEmilio(id) {
+  const ms = S.ctas.emilio || [], i = ms.findIndex(m => m.id === id); if (i < 0) return;
+  ms.splice(i, 1); render();
+  grabar(db.from('cuentas').delete().eq('id', id)).then(() => aviso('Borrado.')).catch(() => {});
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('[data-emi],[data-emi-borrar],[data-emi-todo]'); if (!b) return;
+  if (b.dataset.emi) { anotarEmilio(b); return; }
+  if (b.dataset.emiBorrar) { borrarEmilio(b.dataset.emiBorrar); return; }
+  if (b.dataset.emiTodo) { emiTodo = !emiTodo; render(); }
+});
 function opcionesArts() { return Object.values(S.arts).filter(a => a.stock > 0).sort((a, b) => a.nombre.localeCompare(b.nombre)).map(a => `<option value="${a.cod}">${esc(a.nombre + ' · ' + a.color + ' · ' + a.talle)}</option>`).join(''); }
 function vCuentas() {
   if (ROL !== 'analia') ctaTab = 'clientes';
-  const tabs = ROL === 'analia' ? `<div class="seg">${[['clientes', 'Clientes'], ['empleada', 'Lia'], ['analia', 'Analía']].map(([k, t]) => `<button type="button" data-cta="${k}" aria-pressed="${ctaTab === k}">${t}</button>`).join('')}</div>` : '';
+  const tabs = ROL === 'analia' ? `<div class="seg">${[['clientes', 'Clientes'], ['empleada', 'Lia'], ['analia', 'Analía'], ['emilio', 'Don Emilio']].map(([k, t]) => `<button type="button" data-cta="${k}" aria-pressed="${ctaTab === k}">${t}</button>`).join('')}</div>` : '';
   let cuerpo = '';
   if (ctaTab === 'clientes') {
     const cs = Object.entries(S.ctas.clientes).map(([n, m]) => ({n, s: saldo(m), m})).sort((a, b) => b.s - a.s);
@@ -1815,6 +1867,8 @@ function vCuentas() {
       <div class="field" style="align-self:end"><button type="button" class="btn primary" id="emp-lleva">Anotar</button></div></div>
       <div class="row"><div class="field" style="max-width:200px"><label for="emp-pago">Descuento del sueldo o pago</label><input id="emp-pago" type="text" inputmode="decimal" autocomplete="off" data-monto></div><button type="button" class="btn" id="emp-pagar" style="align-self:end">Anotar descuento</button></div>
     </section>`;
+  } else if (ctaTab === 'emilio') {
+    cuerpo = vEmilio();
   } else {
     const mes = d2s(HOY).slice(0, 7);
     const deMes = S.ctas.analia.filter(m => m.fecha.startsWith(mes));
