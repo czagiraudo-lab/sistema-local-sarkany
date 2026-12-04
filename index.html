@@ -2533,6 +2533,7 @@ function vClientas() {
     <p class="small muted">Se cargan solas desde Vender, cuando le pedís nombre e Instagram. El número que calza sale de lo que compra (y lo podés anotar en «Calza»). Los mensajes se mandan desde el Instagram del local abierto en esta compu.</p></section>
     ${seguir.length ? `<section class="card"><h3>Para seguir (${seguir.length})</h3><p class="small muted">Tocá el botón: se abre su perfil en Instagram y tocás «Seguir».</p>
     <div class="tablewrap"><table><tbody>${seguir.map(c => `<tr><td><b>${esc(c.nombre)}</b></td><td>@${esc(c.instagram)}</td><td style="text-align:right">${botonSeguir(c, 'Abrir su perfil')}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+    ${tandaHtml()}
     <section class="card"><h3>Avisar un par</h3>
     <p class="small muted">Buscá el par (modelo, color o talle) y te muestro las clientas que calzan ese número. Al tocar «Escribile» se copia el mensaje y se abre su perfil: tocá «Enviar mensaje» y pegalo. A cada una, como mucho una vez cada ${AVISO_DIAS} días.</p>
     <div class="field"><label for="cli-q">Par</label><input id="cli-q" type="text" autocomplete="off" value="${esc(cliQ)}" placeholder="Por ejemplo: LINE 40"></div>
@@ -2540,7 +2541,7 @@ function vClientas() {
     ${a ? `<div class="row" style="gap:12px;align-items:center;margin-top:12px"><span class="fcell">${fotoDe(a)}</span><div><b>${esc(a.nombre)}</b> · ${esc(colorNombre(a) || a.color)} · talle ${esc(a.talle)}<div class="small muted">${fmtP(a.precio)} · ${a.stock} en stock</div></div></div>
       <div class="field" style="margin-top:10px"><label for="cli-msg">Mensaje (donde dice [nombre] va el de cada una)</label><textarea id="cli-msg" rows="4">${esc(cliMsg || '')}</textarea></div>
       ${cand.length ? `<div class="tablewrap"><table><thead><tr><th>Clienta</th><th>Calza</th><th>Última compra</th><th>Último aviso</th><th></th></tr></thead><tbody>
-      ${cand.map(({c, p}) => { const ua = ultimoAviso(c), hace = ua ? diasDesde(ua) : null, frena = hace != null && hace < AVISO_DIAS, ya = (c.avisos || []).some(x => x.cod === a.cod);
+      ${cand.map(({c, p}) => { const ua = ultimoAviso(c), hace = ua ? diasDesde(ua) : null, frena = hace != null && hace < AVISO_DIAS, ya = (c.avisos || []).some(x => x.cod === a.cod || (x.cods || []).includes(a.cod));
         return `<tr><td><b>${esc(c.nombre)}</b><div class="small muted">${c.instagram ? '@' + esc(c.instagram) : 'WhatsApp ' + esc(c.whatsapp)}</div></td><td>${esc(p.talles.join(', '))}</td><td>${p.ultima ? fechaCorta(p.ultima) : '—'}</td><td>${ua ? (hace === 0 ? 'hoy' : 'hace ' + hace + (hace === 1 ? ' día' : ' días')) : '—'}</td>
         <td style="text-align:right">${ya ? '<span class="pill gray">Ya le avisaste este</span>' : frena ? `<span class="small muted">Esperá ${AVISO_DIAS - hace} ${AVISO_DIAS - hace === 1 ? 'día' : 'días'}</span>` : `<button type="button" class="btn small primary" data-cli-avisar="${esc(c.id)}">${c.instagram ? 'Escribile' : 'Escribile por WhatsApp'}</button>`}</td></tr>`; }).join('')}</tbody></table></div>`
       : '<p class="empty">Todavía no hay clientas con Instagram o WhatsApp que calcen ese número.</p>'}` : ''}</section>
@@ -2551,6 +2552,161 @@ function vClientas() {
       return `<tr><td><b>${esc(c.nombre)}</b></td><td>${c.instagram ? `<a href="${linkIg(c.instagram)}" target="_blank" rel="noopener">@${esc(c.instagram)}</a>${c.seguida_en ? '' : ' <span class="pill warn">Sin seguir</span>'}` : '—'}</td><td>${esc(c.whatsapp || '—')}</td><td>${esc(p.talles.join(', ') || '—')}</td><td class="num">${p.compras}</td><td>${p.ultima ? fechaCorta(p.ultima) : '—'}</td><td>${ua ? fechaCorta(ua) : '—'}</td><td><button type="button" class="btn small" data-ce-editar="${esc(c.id)}">Editar</button></td></tr>`; }).join('')}
     </tbody></table></div>` : '<p class="empty">Todavía no hay clientas. Se suman solas cuando en Vender le pedís el nombre y el Instagram.</p>'}</section>`;
 }
+let tanda = null, tandaVid = null; // tandaVid: {cid, tanda, blob, url, ext, msg, cods}
+const TANDA_MAX = 10, TANDA_NOM = {promo: 'la promo', nuevos: 'novedades', unicos: 'pares únicos'};
+function promoProxima() { return (S.promos || []).filter(p => p.fecha >= d2s(HOY) && (p.items || []).length).sort((x, y) => x.fecha < y.fecha ? -1 : 1)[0] || null; }
+function yaMandados(c) { return new Set((c.avisos || []).flatMap(x => x.cods || (x.cod ? [x.cod] : []))); }
+function paresTanda(c, t) {
+  const tl = perfilClienta(c).talles.map(String); if (!tl.length) return [];
+  const ya = yaMandados(c), ok = a => a && a.stock > 0 && esParArt(a) && tl.includes(String(a.talle)) && !ya.has(a.cod);
+  if (t === 'promo') {
+    const p = promoProxima(); if (!p) return [];
+    return p.items.map(it => ({a: S.arts[it.cod], it, pr: p})).filter(x => ok(x.a)).sort((x, y) => (y.it.lista ? 1 - y.it.ef / y.it.lista : 0) - (x.it.lista ? 1 - x.it.ef / x.it.lista : 0)).slice(0, TANDA_MAX);
+  }
+  const pm = stockPorModelo(), d = new Date(HOY); d.setDate(d.getDate() - 30); const desde = d2s(d);
+  return Object.values(S.arts).filter(a => ok(a) && a.precio > 0 && (t === 'nuevos' ? esTemp(a) && (a.ingreso || '') >= desde : !esTemp(a) && a.temp !== 'ART' && pm[claveArt(a)] === 1))
+    .sort((x, y) => t === 'nuevos' ? ((y.ingreso || '') > (x.ingreso || '') ? 1 : -1) : y.precio - x.precio).slice(0, TANDA_MAX)
+    .map(a => { const q = promoQueViene(a.cod); return {a, it: q ? q.it : null, pr: q ? q.p : null}; });
+}
+function mensajeTanda(c, t, xs) {
+  const nom = c.nombre.replace(/^@.*/, '').trim().split(/\s+/)[0] || '', tl = [...new Set(xs.map(x => String(x.a.talle)))].join(' y '), p = promoProxima();
+  const cab = t === 'promo' ? `El ${fechaPromo(p.fecha)} hacemos «${p.titulo}» y te separé lo que hay en tu número (${tl}). Te mando un videito:`
+    : t === 'nuevos' ? `Entraron cosas nuevas en tu número (${tl}) y te armé un videito:` : `Nos quedan algunos pares únicos en tu número (${tl}) y te armé un videito:`;
+  const lin = xs.map(({a, it, pr}) => `• ${a.nombre}${colorNombre(a) ? ' ' + colorNombre(a).toLowerCase() : ''}, talle ${a.talle}: ${it ? fmtP(it.ef) + ' en efectivo o transferencia' + (t === 'promo' ? '' : ' (en la promo del ' + fechaPromo(pr.fecha) + ')') : fmtP(a.precio)}`);
+  const uno = t !== 'nuevos' ? 'Hay uno solo de cada uno: el primero que llega se lo lleva. ' : '';
+  return `Hola${nom ? ' ' + nom : ''}! Te escribo de Sarkany Villa María. ${cab}\n\n${lin.join('\n')}\n\n${uno}¿Querés que te guarde alguno?`;
+}
+function tandaHtml() {
+  const p = promoProxima(); if (tanda === 'promo' && !p) tanda = null;
+  const tipos = [...(p ? [['promo', 'Promo del ' + fechaPromo(p.fecha)]] : []), ['nuevos', 'Novedades (últimos 30 días)'], ['unicos', 'Pares únicos']];
+  const filas = tanda ? (S.clientas || []).filter(c => c.instagram || c.whatsapp).map(c => ({c, xs: paresTanda(c, tanda)})).filter(x => x.xs.length).sort((x, y) => y.xs.length - x.xs.length) : [];
+  if (tandaVid && (tandaVid.tanda !== tanda || !filas.some(x => x.c.id === tandaVid.cid))) { URL.revokeObjectURL(tandaVid.url); tandaVid = null; }
+  const fila = ({c, xs}) => {
+    const ua = ultimoAviso(c), hace = ua ? diasDesde(ua) : null, hoy = (c.avisos || []).some(x => x.fecha === d2s(HOY) && x.tanda === tanda), frena = !hoy && hace != null && hace < AVISO_DIAS;
+    const v = tandaVid && tandaVid.cid === c.id;
+    const acc = hoy ? '<span class="pill gray">Ya le mandaste esta tanda</span>' : frena ? `<span class="small muted">Esperá ${AVISO_DIAS - hace} ${AVISO_DIAS - hace === 1 ? 'día' : 'días'}</span>`
+      : v ? '' : `<button type="button" class="btn small primary" data-td-video="${esc(c.id)}">Armar su video</button>`;
+    return `<tr><td><b>${esc(c.nombre)}</b><div class="small muted">${c.instagram ? '@' + esc(c.instagram) : 'WhatsApp ' + esc(c.whatsapp)}</div></td><td>${esc(perfilClienta(c).talles.join(', '))}</td>
+      <td>${xs.length} ${xs.length === 1 ? 'par' : 'pares'}<div class="small muted">${xs.slice(0, 4).map(x => esc(x.a.nombre)).join(', ')}${xs.length > 4 ? '…' : ''}</div></td><td>${ua ? (hace === 0 ? 'hoy' : 'hace ' + hace + (hace === 1 ? ' día' : ' días')) : '—'}</td><td style="text-align:right">${acc}</td></tr>
+      ${v ? `<tr><td colspan="5"><div class="row" style="gap:16px;align-items:flex-start;flex-wrap:wrap">
+        <video src="${tandaVid.url}" controls playsinline style="max-height:360px;border-radius:12px;background:#000"></video>
+        <div style="flex:1 1 320px;display:grid;gap:8px"><label for="td-msg" class="small muted">Mensaje (podés cambiarlo)</label><textarea id="td-msg" rows="9">${esc(tandaVid.msg)}</textarea>
+        <div class="row"><button type="button" class="btn primary" id="td-enviar">${c.instagram ? 'Escribile' : 'Escribile por WhatsApp'}</button><button type="button" class="btn" id="td-bajar">Bajar el video</button><button type="button" class="btn" id="td-cerrar">Cancelar</button></div>
+        <p class="small muted">«Escribile» baja el video a Descargas, copia el mensaje y abre ${c.instagram ? 'su Instagram: tocá «Enviar mensaje», pegá el texto (Ctrl+V) y con el ícono de la foto adjuntá el video' : 'su WhatsApp con el mensaje: adjuntá el video con el clip'}.</p></div></div></td></tr>` : ''}`;
+  };
+  return `<section class="card"><h3>Avisar por tandas</h3>
+    <p class="small muted">Una vez por mes, a cada clienta todo lo que hay en su número de una sola vez, con un videito armado para ella. Elegí la tanda: te muestro las clientas que tienen algo en su número. Nunca le repite un par que ya le mandaste.</p>
+    <div class="seg">${tipos.map(([k, t]) => `<button type="button" data-td-tipo="${k}" aria-pressed="${tanda === k}">${esc(t)}</button>`).join('')}</div>
+    ${tanda ? (filas.length ? `<div class="tablewrap"><table><thead><tr><th>Clienta</th><th>Calza</th><th>Para ella</th><th>Último aviso</th><th></th></tr></thead><tbody>${filas.map(fila).join('')}</tbody></table></div>
+      <p class="small muted">El video se arma mirándolo (tarda lo que dura, unos ${Math.round(REEL.intro + 4 * REEL.par + REEL.cierre)} segundos con 4 pares). Hasta ${TANDA_MAX} pares por clienta.</p>`
+      : `<p class="empty">Ninguna clienta con Instagram o WhatsApp tiene ${TANDA_NOM[tanda]} en su número${tanda === 'nuevos' ? ' (o ya se lo mandaste)' : ''}.</p>`) : ''}
+  </section>`;
+}
+async function armarVideoClienta(c, t) {
+  const tipo = tipoReel();
+  if (!tipo || !HTMLCanvasElement.prototype.captureStream) { aviso('Este navegador no puede armar videos. Probá con Chrome actualizado.', true); return; }
+  const xs = paresTanda(c, t); if (!xs.length) return;
+  const W = 1080, H = 1920, nom = (c.nombre.replace(/^@.*/, '').trim().split(/\s+/)[0] || '').toUpperCase(), p = promoProxima(), pm = stockPorModelo();
+  const cuandoDe = pr => { const fd = s2d(pr.fecha); return 'SÓLO ESTE ' + DIAS[fd.getDay()].toUpperCase() + ' ' + fd.getDate() + '/' + (fd.getMonth() + 1); };
+  const titulo = t === 'promo' ? cuandoDe(p) : t === 'nuevos' ? 'NOVEDADES EN TU NÚMERO' : 'PARES ÚNICOS EN TU NÚMERO';
+  const cabeza = nom ? 'PARA VOS, ' + nom : 'ELEGIDOS PARA VOS';
+  const fotos = await Promise.all(xs.map(x => cargarImg((x.it && x.it.foto) || x.a.foto)));
+  const total = REEL.intro + xs.length * REEL.par + REEL.cierre, tls = [...new Set(xs.map(x => String(x.a.talle)))].join(' y ');
+  const cv = document.createElement('canvas'); cv.width = 720; cv.height = 1280; const c2 = cv.getContext('2d');
+  const bc = document.createElement('canvas'); bc.width = W; bc.height = H; const b = bc.getContext('2d');
+  const marca = (y, col, size, sp) => { b.textAlign = 'left'; b.fillStyle = col; b.font = `500 ${size}px ${FUENTE}`; espaciado(b, 'SARKANY VILLA MARÍA', W / 2, y, sp); };
+  const pop = (k, x, y, f) => { b.save(); b.translate(x, y); b.scale(k, k); f(); b.restore(); };
+  function intro(u) {
+    b.globalAlpha = 1; b.fillStyle = '#141414'; b.fillRect(0, 0, W, H); b.textBaseline = 'alphabetic'; b.textAlign = 'center';
+    b.globalAlpha = eOut(u / 0.6); marca(330, '#fff', 34, 10);
+    const k = eOut((u - 0.3) / 0.5); b.globalAlpha = k; b.fillStyle = '#fff'; const hola = nom ? '¡Hola ' + nom.charAt(0) + nom.slice(1).toLowerCase() + '!' : '¡Hola!';
+    ajustar(b, hola, 960, 130, 800); b.textAlign = 'center'; b.fillText(hola, W / 2, 640 + (1 - k) * 60);
+    b.globalAlpha = cl01((u - 0.8) / 0.2); pop(Math.max(0.01, eBack((u - 0.8) / 0.5)), W / 2, 790, () => { b.fillStyle = '#E8C36A'; ajustar(b, titulo, 960, 62, 700); b.fillText(titulo, 0, 0); });
+    b.globalAlpha = eOut((u - 1.2) / 0.5); b.fillStyle = '#fff'; b.font = `400 46px ${FUENTE}`;
+    b.fillText(`Talle ${tls} · ${xs.length} ${xs.length === 1 ? 'par elegido' : 'pares elegidos'} para vos`, W / 2, 880);
+    const fs = fotos.filter(Boolean).slice(0, 3), n = Math.max(1, fs.length), tw = (W - 120 - (n - 1) * 24) / n;
+    fs.forEach((im, i) => { const kk = eOut((u - 1.5 - i * 0.15) / 0.5); b.globalAlpha = kk; const x = 60 + i * (tw + 24), yy = 980 + (1 - kk) * 120; b.fillStyle = '#fff'; rect(b, x, yy, tw, tw, 22); b.fill(); fotoEn(b, im, x + 16, yy + 16, tw - 32, tw - 32); });
+    b.globalAlpha = 1;
+  }
+  function par(i, u) {
+    const {a, it, pr} = xs[i], im = fotos[i];
+    b.globalAlpha = 1; b.fillStyle = '#F4F1EC'; b.fillRect(0, 0, W, H);
+    b.fillStyle = '#141414'; b.fillRect(0, 0, W, 170); b.fillStyle = '#E8C36A'; b.textAlign = 'center'; ajustar(b, t === 'promo' ? titulo : cabeza, W - 120, 54, 700); b.fillText(t === 'promo' ? titulo : cabeza, W / 2, 108);
+    b.fillStyle = '#fff'; rect(b, 60, 230, W - 120, 1000, 28); b.fill();
+    b.save(); rect(b, 60, 230, W - 120, 1000, 28); b.clip(); const z = 1 + 0.07 * (u / REEL.par); b.translate(W / 2, 730); b.scale(z, z); b.translate(-W / 2, -730);
+    if (im) fotoEn(b, im, 110, 280, W - 220, 900); else { b.fillStyle = '#9a9a9a'; b.font = `600 56px ${FUENTE}`; b.fillText(a.nombre, W / 2, 750); }
+    b.restore();
+    const badge = t === 'nuevos' ? ['NUEVO', '#1E6A54'] : pm[claveArt(a)] === 1 ? ['PAR ÚNICO', '#A13A3A'] : null;
+    if (badge) pop(Math.max(0.01, eBack((u - 0.25) / 0.4)), 100, 300, () => { b.font = `800 40px ${FUENTE}`; const w = b.measureText(badge[0]).width + 56; b.fillStyle = badge[1]; rect(b, 0, -40, w, 76, 38); b.fill(); b.fillStyle = '#fff'; b.textAlign = 'left'; b.fillText(badge[0], 28, 12); });
+    pop(Math.max(0.01, eBack((u - 0.35) / 0.4)), W - 160, 340, () => { b.fillStyle = '#141414'; b.beginPath(); b.arc(0, 0, 82, 0, Math.PI * 2); b.fill(); b.fillStyle = '#fff'; b.textAlign = 'center'; b.font = `600 24px ${FUENTE}`; b.fillText('TALLE', 0, -26); b.font = `800 64px ${FUENTE}`; b.fillText(String(a.talle), 0, 40); });
+    const k1 = eOut((u - 0.15) / 0.45); b.globalAlpha = k1; b.textAlign = 'left'; b.fillStyle = '#141414'; ajustar(b, a.nombre, W - 120, 88, 800); b.fillText(a.nombre, 60 - (1 - k1) * 80, 1350);
+    b.fillStyle = '#555'; b.font = `500 44px ${FUENTE}`; b.fillText((colorNombre(a) ? colorNombre(a) + ' · ' : '') + 'Talle ' + a.talle, 60 - (1 - k1) * 80, 1415);
+    if (it) { b.textAlign = 'right'; b.fillStyle = '#8a8a8a'; b.font = `400 40px ${FUENTE}`; const ant = 'Antes ' + fmtP(it.lista); b.fillText(ant, W - 60, 1415); const aw = b.measureText(ant).width; b.fillRect(W - 60 - aw, 1402, aw * cl01((u - 0.5) / 0.3), 4); }
+    b.globalAlpha = cl01((u - 0.45) / 0.15);
+    const prc = it ? it.ef : a.precio;
+    pop(Math.max(0.01, eBack((u - 0.45) / 0.45)), 60, 1590, () => { b.textAlign = 'left'; b.fillStyle = '#141414'; ajustar(b, fmtP(prc), 600, 124, 800); b.fillText(fmtP(prc), 0, 0); });
+    if (it) {
+      b.textAlign = 'left'; b.fillStyle = '#555'; b.font = `500 36px ${FUENTE}`; b.fillText(t === 'promo' ? 'efectivo o transferencia' : 'en la promo del ' + fechaPromo(pr.fecha), 60, 1650);
+      b.globalAlpha = eOut((u - 0.7) / 0.4); b.textAlign = 'right'; b.fillStyle = '#141414'; b.font = `700 64px ${FUENTE}`; b.fillText(fmtP(it.tar), W - 60, 1575);
+      b.fillStyle = '#555'; b.font = `500 32px ${FUENTE}`; b.fillText(pr.cuotas > 1 ? `tarjeta: ${pr.cuotas} cuotas de ${fmtP(it.tar / pr.cuotas)}` : 'con tarjeta', W - 60, 1630);
+    }
+    b.globalAlpha = 1; marca(H - 80, '#9a9a9a', 28, 7);
+    b.fillStyle = '#d9d4cc'; b.fillRect(60, H - 150, W - 120, 6); b.fillStyle = '#141414'; b.fillRect(60, H - 150, (W - 120) * (i + cl01(u / REEL.par)) / xs.length, 6);
+  }
+  function cierre(u) {
+    b.globalAlpha = 1; b.fillStyle = '#141414'; b.fillRect(0, 0, W, H); b.textAlign = 'center';
+    b.globalAlpha = cl01(u / 0.2); pop(Math.max(0.01, eBack(u / 0.5)), W / 2, 760, () => { b.fillStyle = '#E8C36A'; ajustar(b, t === 'promo' ? titulo : cabeza, 960, 62, 700); b.fillText(t === 'promo' ? titulo : cabeza, 0, 0); });
+    const k = eOut((u - 0.35) / 0.5); b.globalAlpha = k; b.fillStyle = '#fff'; ajustar(b, '¿Te guardo alguno?', 960, 96, 800); b.fillText('¿Te guardo alguno?', W / 2, 900 + (1 - k) * 50);
+    b.globalAlpha = eOut((u - 0.8) / 0.5); b.fillStyle = '#d0d0d0'; b.font = `400 44px ${FUENTE}`;
+    ['Respondé este mensaje', 'y te lo separamos.'].forEach((l, i) => b.fillText(l, W / 2, 1010 + i * 60));
+    b.globalAlpha = eOut((u - 1.2) / 0.6); marca(1300, '#fff', 40, 12); b.globalAlpha = 1;
+  }
+  function dibujar(tt) {
+    let u, al = 1;
+    if (tt < REEL.intro) intro(tt);
+    else if (tt < REEL.intro + xs.length * REEL.par) { const r = tt - REEL.intro, i = Math.min(xs.length - 1, Math.floor(r / REEL.par)); u = r - i * REEL.par; par(i, u); if (u < 0.3) al = 0.14; }
+    else { u = tt - REEL.intro - xs.length * REEL.par; cierre(u); if (u < 0.3) al = 0.14; }
+    c2.globalAlpha = al; c2.drawImage(bc, 0, 0, 720, 1280); c2.globalAlpha = 1;
+  }
+  const ov = document.createElement('div'); ov.id = 'reel-ov'; ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#fff;font-size:16px';
+  cv.style.cssText = 'height:min(74vh,820px);width:auto;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,.5)';
+  const est = document.createElement('div'), cancelar = document.createElement('button'); est.textContent = 'Armando el video…'; cancelar.type = 'button'; cancelar.className = 'btn'; cancelar.textContent = 'Cancelar'; cancelar.style.color = '#141414';
+  ov.append(cv, est, cancelar); document.body.appendChild(ov);
+  let cancelado = false; cancelar.onclick = () => { cancelado = true; };
+  dibujar(0);
+  const rec = new MediaRecorder(cv.captureStream(30), {mimeType: tipo, videoBitsPerSecond: 3000000}), partes = [];
+  rec.ondataavailable = e => { if (e.data && e.data.size) partes.push(e.data); };
+  const fin = new Promise(r => { rec.onstop = r; });
+  rec.start(500); const t0 = performance.now();
+  await new Promise(res => { const paso = () => { const tt = (performance.now() - t0) / 1000; if (cancelado || tt >= total) { res(); return; } dibujar(tt); est.textContent = `Armando el video de ${c.nombre}… faltan ${Math.ceil(total - tt)} s. No cambies de pestaña.`; requestAnimationFrame(paso); }; requestAnimationFrame(paso); });
+  rec.stop(); await fin; ov.remove();
+  if (cancelado) return;
+  if (tandaVid) URL.revokeObjectURL(tandaVid.url);
+  const blob = new Blob(partes, {type: tipo.split(';')[0]});
+  tandaVid = {cid: c.id, tanda: t, blob, url: URL.createObjectURL(blob), ext: tipo.startsWith('video/mp4') ? 'mp4' : 'webm', msg: mensajeTanda(c, t, xs), cods: xs.map(x => x.a.cod)};
+  render(); aviso('Video listo. Miralo y tocá «Escribile».');
+}
+function nombreVideo(c) { return 'sarkany-' + claveCli(c.nombre).replace(/\s+/g, '-') + '.' + tandaVid.ext; }
+function bajarVideoClienta(c) { const x = document.createElement('a'); x.href = tandaVid.url; x.download = nombreVideo(c); document.body.appendChild(x); x.click(); x.remove(); }
+async function enviarTanda(c) {
+  const v = tandaVid, msg = ($('#td-msg') ? $('#td-msg').value : v.msg).trim();
+  bajarVideoClienta(c);
+  if (c.instagram) { navigator.clipboard.writeText(msg).catch(() => {}); window.open(linkIg(c.instagram), '_blank', 'noopener'); }
+  else window.open(linkWa(c.whatsapp, msg), '_blank', 'noopener');
+  const avisos = [...(c.avisos || []), {fecha: d2s(HOY), tanda: v.tanda, cods: v.cods}];
+  try { await grabar(db.from('clientas').update({avisos}).eq('id', c.id)); } catch (e) { return; }
+  c.avisos = avisos; URL.revokeObjectURL(v.url); tandaVid = null; render();
+  aviso(c.instagram ? `Se bajó el video a Descargas y se copió el mensaje. En el chat de ${c.nombre}: pegá el texto (Ctrl+V) y adjuntá el video con el ícono de la foto.` : 'Se bajó el video y se abrió WhatsApp con el mensaje: adjuntá el video con el clip y enviá.');
+}
+document.addEventListener('input', ev => { if (ev.target && ev.target.id === 'td-msg' && tandaVid) tandaVid.msg = ev.target.value; });
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('[data-td-tipo],[data-td-video],#td-enviar,#td-bajar,#td-cerrar'); if (!b) return;
+  if (b.dataset.tdTipo) { tanda = tanda === b.dataset.tdTipo ? null : b.dataset.tdTipo; render(); return; }
+  if (b.dataset.tdVideo) { const c = (S.clientas || []).find(x => x.id === b.dataset.tdVideo); if (c && tanda) armarVideoClienta(c, tanda); return; }
+  if (!tandaVid) return;
+  const c = (S.clientas || []).find(x => x.id === tandaVid.cid); if (!c) return;
+  if (b.id === 'td-enviar') enviarTanda(c); else if (b.id === 'td-bajar') bajarVideoClienta(c); else { URL.revokeObjectURL(tandaVid.url); tandaVid = null; render(); }
+});
 async function avisarClienta(id) {
   const c = (S.clientas || []).find(x => x.id === id), a = S.arts[cliCod]; if (!c || !a) return;
   const nom = c.nombre.replace(/^@.*/, '').trim().split(/\s+/)[0] || '', txt = (cliMsg || mensajeBase(a)).replace(/\[nombre\]/g, nom).replace(/Hola !/, 'Hola!');
