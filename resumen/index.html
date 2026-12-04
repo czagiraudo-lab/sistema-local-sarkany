@@ -423,6 +423,7 @@ async function cargar() {
   try { const pw = await traerTodo('web_promos'); x.promosWeb = Object.fromEntries(pw.filter(p => Date.now() - new Date(p.actualizado).getTime() < 3 * 864e5).map(p => [p.tienda, {cuotas: p.cuotas, tr: nn(p.transf_pct), texto: p.texto}])); } catch (e) { x.promosWeb = {}; }
   try { const cm = await traerTodo('caja_movs', 'creado_en'); x.movsCaja = cm.map(m => ({id: m.id, fecha: m.fecha, hora: m.hora || '', tipo: m.tipo, medio: m.medio, detalle: m.detalle || '', cliente: m.cliente || '', monto: nn(m.monto), en: m.creado_en || ''})); } catch (e) { x.movsCaja = []; }
   try { const pr = await traerTodo('promos', 'fecha'); x.promos = pr.map(p => ({id: p.id, fecha: p.fecha, titulo: p.titulo, cuotas: Number(p.cuotas || 1), margen: nn(p.margen), items: p.items || []})); } catch (e) { x.promos = []; }
+  try { x.clientas = (await traerTodo('clientas', 'creado_en')).map(c => ({...c, avisos: c.avisos || []})); } catch (e) { x.clientas = []; }
   try { const rv = await traerTodo('reservas', 'creado_en'); x.reservas = rv.filter(r => r.estado === 'activa').map(r => ({id: r.id, cod: r.cod, cliente: r.cliente, fecha: r.fecha, precio: nn(r.precio), detalle: r.detalle || ''})); } catch (e) { x.reservas = []; }
   try { x.controles = admin ? await traerTodo('stock_controles', 'id') : []; } catch (e) { x.controles = []; }
   WEBMEMO.clear();
@@ -486,6 +487,7 @@ const VISTAS = [
   {id: 'vender', nombre: 'Vender', roles: ['analia', 'empleada']},
   {id: 'caja', nombre: 'Caja del día', roles: ['analia', 'empleada']},
   {id: 'stock', nombre: 'Stock', roles: ['analia', 'empleada']},
+  {id: 'clientas', nombre: 'Clientas', roles: ['analia', 'empleada']},
   {id: 'promos', nombre: 'Promos', roles: ['analia']},
   {id: 'temporada', nombre: 'Temporada', roles: ['analia']},
   {id: 'compras', nombre: 'Compras a Sarkany', roles: ['analia']},
@@ -695,6 +697,7 @@ function renderCarrito() {
     ${pago.tarjeta === 'Naranja Z' ? '' : `<div class="field"><span class="label">Cuotas</span>${seg('cuotas', [[1, '1 pago'], [3, '3'], [6, '6'], [9, '9'], [12, '12'], [18, '18']])}</div>`}
     <div class="field" style="max-width:260px"><label for="cupon">N° de cupón</label><input id="cupon" type="text" autocomplete="off" value="${esc(pago.cupon)}" placeholder="Por ejemplo 175/1823"></div>` : ''}
     ${pago.medio === 'cuenta' && !pago.cambio ? `<div class="field"><label for="cliente">Cliente</label><input id="cliente" type="text" list="clientes-lista" value="${esc(pago.cliente)}" placeholder="Nombre y apellido"><datalist id="clientes-lista">${Object.keys(S.ctas.clientes).map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>${cuentaInfo()}` : ''}
+    ${clientaBox()}
     <div class="field"><span class="label">Día de la venta</span>${seg('dia', [['hoy', 'Hoy'], ['ayer', 'Ayer']])}</div>
     <div class="field"><span class="label">Comprobante</span>${seg('comp', [['B', 'Factura B'], ['A', 'Factura A'], ['I', 'Movimiento interno']])}</div>
     ${pago.comp === 'A' ? `<div class="field"><label for="cuit">CUIT del cliente</label><input id="cuit" type="text" inputmode="numeric" value="${esc(pago.cuit)}" placeholder="11 números"></div>` : ''}
@@ -733,6 +736,7 @@ async function confirmarVenta() {
   const conReserva = carrito.some(c => c.reserva), pagaAhora = pago.medio === 'cuenta' ? num(pago.pagaAhora) : NaN, pagaMedio = pago.pagaMedio;
   if (comp === 'A') v.cuit = pago.cuit.trim();
   if (carrito.some(enDescuento) && pago.motivo.trim()) v.motivo = pago.motivo.trim();
+  const cl = datosClienta(); if (!v.cliente && cl.nombre && !esLia(cl.nombre)) v.cliente = cl.nombre;
   const b = $('#confirmar'); if (b) { b.disabled = true; b.textContent = 'Guardando…'; }
   let fila;
   try { fila = await grabar(db.from('ventas').insert(v).select('nro').single()); } catch (e) { vendiendo = false; return; }
@@ -755,6 +759,7 @@ async function confirmarVenta() {
   }
   ultimo = `<h3>Venta registrada</h3><p>${esc(v.nro)}${v.fecha !== d2s(HOY) ? ' · del ' + fechaCorta(v.fecha) : ''}</p><p class="num">${fmt(totalVenta(v))} · ${MEDIOS[v.medio]}${v.medio === 'tarjeta' ? ' en ' + v.cuotas + (v.cuotas === 1 ? ' pago' : ' cuotas') : ''}</p>${fac}${extra}<p class="small muted">Si te equivocaste, ${ROL === 'analia' ? 'la podés anular desde Caja' : 'avisale a Analía para que la anule'}.</p><div><button type="button" class="btn primary" id="otra">Hacer otra venta</button></div>`;
   if (v.items.some(i => i.cant < 0)) { ultimoCambio = v; ultimo = cambioHecho(v, fac); }
+  { const cg = await guardarClienta(cl); if (cg) ultimo = conSeguir(ultimo, cg); }
   carrito = []; pago = {medio: 'tarjeta', tarjeta: 'Visa', cuotas: 6, cupon: '', comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: '', reservar: false, resCliente: '', sena: '', senaMedio: 'efectivo', pagaAhora: '', pagaMedio: 'efectivo'};
   renderCarrito(); renderResultados();
 }
@@ -2396,6 +2401,139 @@ function liaFilas(k) {
   return `<tr><td>Comisión de Lia: 1 % de ${fmt(x.vend)} vendidos${x.curso ? ' hasta hoy' : ''} <span class="small muted">· la cobra en productos, se calcula sola</span></td><td class="num">${fmt(x.com)}</td><td></td></tr>
     <tr><td>Bono de Lia por las redes <span class="small muted">· lo cobra en productos, se calcula solo</span></td><td class="num">${fmt(x.bono)}</td><td></td></tr>`;
 }
+const AVISO_DIAS = 15;
+const normIg = s => String(s || '').trim().replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/^@+/, '').replace(/[/?#].*$/, '').replace(/\s+/g, '').toLowerCase();
+const normWa = s => String(s || '').replace(/\D/g, '');
+const claveCli = s => String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+const linkIg = ig => 'https://www.instagram.com/' + encodeURIComponent(ig) + '/';
+const linkWa = (wa, txt) => { let n = normWa(wa).replace(/^0/, ''); if (n.length === 10) n = '549' + n; else if (n.startsWith('54') && !n.startsWith('549')) n = '549' + n.slice(2); return 'https://wa.me/' + n + (txt ? '?text=' + encodeURIComponent(txt) : ''); };
+const esParArt = a => !!a && (a.rubro === 'Calzado' || a.rubro === 'Zapatillas') && /^\d{2}([.,]5)?$/.test(String(a.talle || ''));
+function clientaDe(nombre) { const k = claveCli(nombre); return k ? (S.clientas || []).find(c => claveCli(c.nombre) === k) || null : null; }
+function perfilClienta(c) {
+  const k = claveCli(c.nombre), vs = S.ventas.filter(v => v.cliente && claveCli(v.cliente) === k && v.medio !== 'analia' && v.medio !== 'empleada');
+  const pares = vs.flatMap(v => v.items.filter(i => i.cant > 0).map(i => S.arts[i.cod])).filter(esParArt), n = {};
+  pares.forEach(a => { n[a.talle] = (n[a.talle] || 0) + 1; });
+  const auto = Object.keys(n).sort((x, y) => n[y] - n[x]), manual = String(c.calza || '').split(/[\s,y\/]+/).map(t => t.trim()).filter(Boolean);
+  return {compras: vs.length, talles: [...new Set([...manual, ...auto])], ultima: vs.length ? vs.map(v => v.fecha).sort().pop() : null};
+}
+function datosClienta() {
+  const usaCliente = pago.medio === 'cuenta' || pago.cambio, ig = normIg(pago.clIg), wa = normWa(pago.clWa);
+  const nombre = ((usaCliente ? pago.cliente : pago.clNombre) || '').trim() || (ig ? '@' + ig : '');
+  return {nombre, ig, wa};
+}
+function clientaBox() {
+  const usaCliente = pago.medio === 'cuenta' || pago.cambio, nom = usaCliente ? pago.cliente : (pago.clNombre || ''), c = clientaDe(nom), pf = c && perfilClienta(c);
+  return `<div class="field" style="border:1px dashed var(--line);border-radius:12px;padding:10px 12px">
+    <span class="label">Clienta (opcional, pero pedíselo)</span>
+    <p class="small muted" style="margin:2px 0 8px">Pedile su Instagram: así le avisamos por privado cuando entra algo en su número. Mostrale el cartel del QR para que siga la cuenta.</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap">
+      ${usaCliente ? '' : `<input id="cl-nombre" type="text" list="clientas-lista" autocomplete="off" value="${esc(nom)}" placeholder="Nombre y apellido" aria-label="Nombre de la clienta" style="flex:2 1 220px"><datalist id="clientas-lista">${(S.clientas || []).map(x => `<option value="${esc(x.nombre)}">`).join('')}</datalist>`}
+      <input id="cl-ig" type="text" autocomplete="off" value="${esc(pago.clIg != null ? pago.clIg : (c && c.instagram ? '@' + c.instagram : ''))}" placeholder="@instagram" aria-label="Instagram de la clienta" style="flex:1 1 160px">
+      <input id="cl-wa" type="text" inputmode="tel" autocomplete="off" value="${esc(pago.clWa != null ? pago.clWa : (c && c.whatsapp || ''))}" placeholder="WhatsApp, si no usa Instagram" aria-label="WhatsApp de la clienta" style="flex:1 1 180px">
+    </div>${c ? `<div class="small muted" style="margin-top:6px">Ya es clienta${pf.talles.length ? ' · calza ' + esc(pf.talles.join(', ')) : ''}${pf.compras ? ' · ' + pf.compras + (pf.compras === 1 ? ' compra' : ' compras') : ''}${c.seguida_en ? ' · ya la seguimos' : ''}.</div>` : ''}</div>`;
+}
+async function guardarClienta(cl) {
+  if (!cl.nombre || esLia(cl.nombre)) return null;
+  const ex = clientaDe(cl.nombre);
+  try {
+    if (ex) {
+      const upd = {}; if (cl.ig && cl.ig !== ex.instagram) { upd.instagram = cl.ig; upd.seguida_en = null; } if (cl.wa && cl.wa !== ex.whatsapp) upd.whatsapp = cl.wa;
+      if (Object.keys(upd).length) { await grabar(db.from('clientas').update(upd).eq('id', ex.id)); Object.assign(ex, upd); }
+      return ex;
+    }
+    const r = await grabar(db.from('clientas').insert({nombre: cl.nombre, instagram: cl.ig || null, whatsapp: cl.wa || null, creado_por: PERFIL.nombre}).select('*').single());
+    r.avisos = r.avisos || []; (S.clientas = S.clientas || []).push(r); return r;
+  } catch (e) { return null; }
+}
+function botonSeguir(c, txt) { return `<a class="btn small primary" href="${linkIg(c.instagram)}" target="_blank" rel="noopener" data-seguir="${esc(c.id)}">${txt || 'Seguila en Instagram'}</a>`; }
+function conSeguir(html, c) {
+  const n = c.instagram && !c.seguida_en ? `<div class="note">Seguí a <b>${esc(c.nombre)}</b> desde el Instagram del local: ${botonSeguir(c)} <span class="small muted">(se abre su perfil: tocá «Seguir»)</span></div>`
+    : c.instagram ? '' : `<p class="small muted">${esc(c.nombre)} quedó en Clientas.</p>`;
+  const i = html.indexOf('id="otra"'), k = i < 0 ? -1 : html.lastIndexOf('<div', i);
+  return k < 0 ? html + n : html.slice(0, k) + n + html.slice(k);
+}
+async function marcarSeguida(id) {
+  const c = (S.clientas || []).find(x => x.id === id); if (!c || c.seguida_en) return;
+  c.seguida_en = new Date().toISOString();
+  try { await grabar(db.from('clientas').update({seguida_en: c.seguida_en}).eq('id', id)); } catch (e) {}
+  setTimeout(render, 400);
+}
+// Pestaña Clientas
+let cliQ = '', cliCod = '', cliMsg = null, cliEdit = null;
+const ultimoAviso = c => (c.avisos || []).map(x => x.fecha).sort().pop() || null;
+const diasDesde = f => Math.round((s2d(d2s(HOY)) - s2d(f)) / 864e5);
+function promoQueViene(cod) { return (S.promos || []).filter(p => p.fecha >= d2s(HOY)).sort((x, y) => x.fecha < y.fecha ? -1 : 1).map(p => ({p, it: p.items.find(i => i.cod === cod)})).find(x => x.it) || null; }
+function mensajeBase(a) {
+  const col = colorNombre(a) ? ' ' + colorNombre(a).toLowerCase() : '', pr = promoQueViene(a.cod), uno = (stockPorModelo()[claveArt(a)] || 0) === 1;
+  return `Hola [nombre]! Te escribo de Sarkany Villa María. Entró ${a.nombre}${col} en tu número (${a.talle}) y me acordé de vos.${uno ? ' Es el único par que nos queda.' : ''} ${pr ? `En la promo del ${fechaPromo(pr.p.fecha)} está a ${fmtP(pr.it.ef)} en efectivo o transferencia.` : `Está a ${fmtP(a.precio)}.`} ¿Querés que te lo guarde?`;
+}
+function candidatas(a) {
+  return (S.clientas || []).map(c => ({c, p: perfilClienta(c)})).filter(x => (x.c.instagram || x.c.whatsapp) && x.p.talles.includes(String(a.talle)))
+    .sort((x, y) => (y.p.ultima || '') < (x.p.ultima || '') ? -1 : 1);
+}
+function resultadosCli() {
+  const q = claveCli(cliQ); if (q.length < 2) return '';
+  const ws = q.split(' '), xs = Object.values(S.arts).filter(a => a.stock > 0 && esParArt(a) && ws.every(w => claveCli([a.nombre, a.color, colorNombre(a), a.talle, a.cod].join(' ')).includes(w))).slice(0, 12);
+  return xs.length ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${xs.map(a => `<button type="button" class="btn small" data-cli-art="${esc(a.cod)}"${a.cod === cliCod ? ' aria-pressed="true"' : ''}>${esc(a.nombre)} · ${esc(colorNombre(a) || a.color)} · ${esc(a.talle)} <span class="muted">(${candidatas(a).length})</span></button>`).join('')}</div>` : '<p class="small muted">No hay pares en stock con eso.</p>';
+}
+function vClientas() {
+  const cs = (S.clientas || []).slice().sort((x, y) => (x.creado_en || '') < (y.creado_en || '') ? 1 : -1), conIg = cs.filter(c => c.instagram).length;
+  const seguir = cs.filter(c => c.instagram && !c.seguida_en), a = cliCod && S.arts[cliCod];
+  if (a && cliMsg === null) cliMsg = mensajeBase(a);
+  const cand = a ? candidatas(a) : [];
+  return `<section class="card"><div class="spread"><h2>Clientas</h2><span class="small muted">${cs.length} ${cs.length === 1 ? 'clienta' : 'clientas'} · ${conIg} con Instagram</span></div>
+    <p class="small muted">Se cargan solas desde Vender, cuando le pedís nombre e Instagram. El número que calza sale de lo que compra (y lo podés anotar en «Calza»). Los mensajes se mandan desde el Instagram del local abierto en esta compu.</p></section>
+    ${seguir.length ? `<section class="card"><h3>Para seguir (${seguir.length})</h3><p class="small muted">Tocá el botón: se abre su perfil en Instagram y tocás «Seguir».</p>
+    <div class="tablewrap"><table><tbody>${seguir.map(c => `<tr><td><b>${esc(c.nombre)}</b></td><td>@${esc(c.instagram)}</td><td style="text-align:right">${botonSeguir(c, 'Abrir su perfil')}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+    <section class="card"><h3>Avisar un par</h3>
+    <p class="small muted">Buscá el par (modelo, color o talle) y te muestro las clientas que calzan ese número. Al tocar «Escribile» se copia el mensaje y se abre su perfil: tocá «Enviar mensaje» y pegalo. A cada una, como mucho una vez cada ${AVISO_DIAS} días.</p>
+    <div class="field"><label for="cli-q">Par</label><input id="cli-q" type="text" autocomplete="off" value="${esc(cliQ)}" placeholder="Por ejemplo: LINE 40"></div>
+    <div id="cli-res">${resultadosCli()}</div>
+    ${a ? `<div class="row" style="gap:12px;align-items:center;margin-top:12px"><span class="fcell">${fotoDe(a)}</span><div><b>${esc(a.nombre)}</b> · ${esc(colorNombre(a) || a.color)} · talle ${esc(a.talle)}<div class="small muted">${fmtP(a.precio)} · ${a.stock} en stock</div></div></div>
+      <div class="field" style="margin-top:10px"><label for="cli-msg">Mensaje (donde dice [nombre] va el de cada una)</label><textarea id="cli-msg" rows="4">${esc(cliMsg || '')}</textarea></div>
+      ${cand.length ? `<div class="tablewrap"><table><thead><tr><th>Clienta</th><th>Calza</th><th>Última compra</th><th>Último aviso</th><th></th></tr></thead><tbody>
+      ${cand.map(({c, p}) => { const ua = ultimoAviso(c), hace = ua ? diasDesde(ua) : null, frena = hace != null && hace < AVISO_DIAS, ya = (c.avisos || []).some(x => x.cod === a.cod);
+        return `<tr><td><b>${esc(c.nombre)}</b><div class="small muted">${c.instagram ? '@' + esc(c.instagram) : 'WhatsApp ' + esc(c.whatsapp)}</div></td><td>${esc(p.talles.join(', '))}</td><td>${p.ultima ? fechaCorta(p.ultima) : '—'}</td><td>${ua ? (hace === 0 ? 'hoy' : 'hace ' + hace + (hace === 1 ? ' día' : ' días')) : '—'}</td>
+        <td style="text-align:right">${ya ? '<span class="pill gray">Ya le avisaste este</span>' : frena ? `<span class="small muted">Esperá ${AVISO_DIAS - hace} ${AVISO_DIAS - hace === 1 ? 'día' : 'días'}</span>` : `<button type="button" class="btn small primary" data-cli-avisar="${esc(c.id)}">${c.instagram ? 'Escribile' : 'Escribile por WhatsApp'}</button>`}</td></tr>`; }).join('')}</tbody></table></div>`
+      : '<p class="empty">Todavía no hay clientas con Instagram o WhatsApp que calcen ese número.</p>'}` : ''}</section>
+    <section class="card"><h3>Todas</h3>${cs.length ? `<div class="tablewrap"><table><thead><tr><th>Clienta</th><th>Instagram</th><th>WhatsApp</th><th>Calza</th><th class="num">Compras</th><th>Última</th><th>Último aviso</th><th></th></tr></thead><tbody>
+    ${cs.map(c => { const p = perfilClienta(c), ua = ultimoAviso(c);
+      if (cliEdit === c.id) return `<tr><td><b>${esc(c.nombre)}</b></td><td><input id="ce-ig" type="text" value="${c.instagram ? '@' + esc(c.instagram) : ''}" placeholder="@instagram" style="width:140px"></td><td><input id="ce-wa" type="text" inputmode="tel" value="${esc(c.whatsapp || '')}" style="width:130px"></td><td><input id="ce-calza" type="text" value="${esc(c.calza || '')}" placeholder="38" style="width:60px"></td><td class="num">${p.compras}</td><td>${p.ultima ? fechaCorta(p.ultima) : '—'}</td><td>${ua ? fechaCorta(ua) : '—'}</td><td style="white-space:nowrap"><button type="button" class="btn small primary" data-ce-guardar="${esc(c.id)}">Guardar</button> <button type="button" class="btn small" data-ce-cancelar="1">Cancelar</button></td></tr>`;
+      return `<tr><td><b>${esc(c.nombre)}</b></td><td>${c.instagram ? `<a href="${linkIg(c.instagram)}" target="_blank" rel="noopener">@${esc(c.instagram)}</a>${c.seguida_en ? '' : ' <span class="pill warn">Sin seguir</span>'}` : '—'}</td><td>${esc(c.whatsapp || '—')}</td><td>${esc(p.talles.join(', ') || '—')}</td><td class="num">${p.compras}</td><td>${p.ultima ? fechaCorta(p.ultima) : '—'}</td><td>${ua ? fechaCorta(ua) : '—'}</td><td><button type="button" class="btn small" data-ce-editar="${esc(c.id)}">Editar</button></td></tr>`; }).join('')}
+    </tbody></table></div>` : '<p class="empty">Todavía no hay clientas. Se suman solas cuando en Vender le pedís el nombre y el Instagram.</p>'}</section>`;
+}
+async function avisarClienta(id) {
+  const c = (S.clientas || []).find(x => x.id === id), a = S.arts[cliCod]; if (!c || !a) return;
+  const nom = c.nombre.replace(/^@.*/, '').trim().split(/\s+/)[0] || '', txt = (cliMsg || mensajeBase(a)).replace(/\[nombre\]/g, nom).replace(/Hola !/, 'Hola!');
+  if (c.instagram) { navigator.clipboard.writeText(txt).catch(() => {}); window.open(linkIg(c.instagram), '_blank', 'noopener'); }
+  else window.open(linkWa(c.whatsapp, txt), '_blank', 'noopener');
+  const avisos = [...(c.avisos || []), {fecha: d2s(HOY), cod: a.cod}]; c.avisos = avisos; render();
+  aviso(c.instagram ? `Mensaje copiado. En el perfil de ${c.nombre} tocá «Enviar mensaje» y pegalo (Ctrl+V).` : 'Se abrió WhatsApp con el mensaje: tocá enviar.');
+  try { await grabar(db.from('clientas').update({avisos}).eq('id', id)); } catch (e) {}
+}
+async function guardarEdicionCli(id) {
+  const c = (S.clientas || []).find(x => x.id === id); if (!c) return;
+  const upd = {instagram: normIg($('#ce-ig').value) || null, whatsapp: normWa($('#ce-wa').value) || null, calza: $('#ce-calza').value.trim() || null};
+  if (upd.instagram !== c.instagram) upd.seguida_en = null;
+  try { await grabar(db.from('clientas').update(upd).eq('id', id)); } catch (e) { return; }
+  Object.assign(c, upd); cliEdit = null; render(); aviso('Clienta guardada.');
+}
+document.addEventListener('click', ev => {
+  const s = ev.target.closest && ev.target.closest('[data-seguir]'); if (s) { marcarSeguida(s.dataset.seguir); return; }
+  const b = ev.target.closest && ev.target.closest('[data-cli-art],[data-cli-avisar],[data-ce-editar],[data-ce-guardar],[data-ce-cancelar]'); if (!b) return;
+  if (b.dataset.cliArt) { cliCod = b.dataset.cliArt; cliMsg = null; render(); return; }
+  if (b.dataset.cliAvisar) { avisarClienta(b.dataset.cliAvisar); return; }
+  if (b.dataset.ceEditar) { cliEdit = b.dataset.ceEditar; render(); return; }
+  if (b.dataset.ceGuardar) { guardarEdicionCli(b.dataset.ceGuardar); return; }
+  if (b.dataset.ceCancelar) { cliEdit = null; render(); }
+});
+document.addEventListener('input', ev => {
+  const t = ev.target; if (!t || !t.id) return;
+  if (t.id === 'cl-nombre') pago.clNombre = t.value; else if (t.id === 'cl-ig') pago.clIg = t.value; else if (t.id === 'cl-wa') pago.clWa = t.value;
+  else if (t.id === 'cli-q') { cliQ = t.value; const r = $('#cli-res'); if (r) r.innerHTML = resultadosCli(); }
+  else if (t.id === 'cli-msg') cliMsg = t.value;
+});
+document.addEventListener('change', ev => { const t = ev.target; if (t && t.id === 'cl-nombre' && clientaDe(t.value)) { pago.clIg = null; pago.clWa = null; renderCarrito(); } });
 function opcionesArts() { return Object.values(S.arts).filter(a => a.stock > 0).sort((a, b) => a.nombre.localeCompare(b.nombre)).map(a => `<option value="${a.cod}">${esc(a.nombre + ' · ' + a.color + ' · ' + a.talle)}</option>`).join(''); }
 function vCuentas() {
   if (ROL !== 'analia') ctaTab = 'clientes';
@@ -2613,7 +2751,7 @@ function render() {
   }
   const actual = vistaActual();
   $('#tabs').innerHTML = VISTAS.filter(v => v.roles.includes(ROL)).map(v => `<a href="#${v.id}" ${v.id === actual ? 'aria-current="page"' : ''}>${v.nombre}</a>`).join('');
-  const html = {inicio: vInicio, vender: vVender, caja: vCaja, stock: vStock, temporada: vTemporada, compras: vCompras, banco: vBanco, gastos: vGastos, cuentas: vCuentas, promos: vPromos}[actual]();
+  const html = {inicio: vInicio, vender: vVender, caja: vCaja, stock: vStock, temporada: vTemporada, compras: vCompras, banco: vBanco, gastos: vGastos, cuentas: vCuentas, promos: vPromos, clientas: vClientas}[actual]();
   $('#view').innerHTML = html;
   if (actual === 'vender') { renderResultados(); renderCarrito(); }
   if (actual === 'stock') renderStock();
