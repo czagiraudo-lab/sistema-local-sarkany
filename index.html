@@ -347,7 +347,7 @@ function gastosDelMes(y, m) {
 }
 const yLista = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1] : a.join('');
 function gastoMes(y, m) {
-  const iniMes = new Date(y, m, 1), finMes = new Date(y, m + 1, 0), fijos = gastosDelMes(y, m), emp = costoLia(y, m).monto, an = sueldoAnalia(y, m);
+  const iniMes = new Date(y, m, 1), finMes = new Date(y, m + 1, 0), fijos = gastosDelMes(y, m), emp = costoLia(y, m).monto + liaExtra(mesKey(y, m)).total, an = sueldoAnalia(y, m);
   return {fijos, emp, empSac: sacLia(y, m), an, anSac: an / 12};
 }
 function gastosRango(desde, hasta) {
@@ -1745,10 +1745,10 @@ function vGastos() {
   const mesesOpts = meses.map(d => `<option value="${mesKey(d.getFullYear(), d.getMonth())}">${MESES[d.getMonth()]} ${d.getFullYear()}</option>`).reverse().join('');
   const opMes = mesesTemporada(new Date(HOY.getFullYear(), HOY.getMonth() + 1, 1)).reverse(), hoyK = mesKey(HOY.getFullYear(), HOY.getMonth());
   const grupos = {}; S.gastos.forEach(g => (grupos[mesDe(g)] = grupos[mesDe(g)] || []).push(g));
-  const claves = Object.keys(grupos).sort().reverse(), conceptos = [...new Set(S.gastos.map(g => g.concepto))].sort();
+  const claves = [...new Set([...Object.keys(grupos), ...liaMeses().map(x => x.m)])].sort().reverse(), conceptos = [...new Set(S.gastos.map(g => g.concepto))].sort();
   const nombreMes = k => { const [a, m] = k.split('-').map(Number); return MESES[m - 1][0].toUpperCase() + MESES[m - 1].slice(1) + ' ' + a; };
   return `<section class="card"><h2>Gastos</h2>
-    <p class="small muted">Cada vez que pagás algo del local, cargalo acá: qué es, cuánto y qué mes estás pagando. Los sueldos no van acá: Lia se carga con su recibo y el de Analía se calcula solo.</p>
+    <p class="small muted">Cada vez que pagás algo del local, cargalo acá: qué es, cuánto y qué mes estás pagando. Los sueldos no van acá: Lia se carga con su recibo y el de Analía se calcula solo. La comisión y el bono de Lia se suman solos cada mes.</p>
     <div class="fields">
       <div class="field"><label for="g-concepto">Qué es</label><input id="g-concepto" type="text" list="g-conceptos" placeholder="Por ejemplo: alquiler, luz, contador"><datalist id="g-conceptos">${conceptos.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
       <div class="field"><label for="g-monto">Monto que pagaste</label><input id="g-monto" type="text" inputmode="decimal" autocomplete="off" data-monto><div class="small muted" id="g-iva"></div></div>
@@ -1756,8 +1756,8 @@ function vGastos() {
       <div class="field" style="align-self:end"><button type="button" class="btn primary" id="g-agregar">Anotar el pago</button></div>
     </div>
     ${claves.length ? `<div class="tablewrap"><table><thead><tr><th>Qué es</th><th class="num">Monto</th><th></th></tr></thead><tbody>
-      ${claves.map(k => `<tr class="total"><td>${nombreMes(k)}</td><td class="num">${fmt(grupos[k].reduce((s, g) => s + Number(g.monto || 0), 0))}</td><td></td></tr>
-        ${grupos[k].sort((a, b) => (b.fecha || '') < (a.fecha || '') ? -1 : 1).map(g => `<tr><td>${esc(g.concepto)}</td><td class="num">${fmt(g.monto)}</td><td>${g.id ? `<button type="button" class="btn small" data-borrar-gasto="${esc(g.id)}" aria-label="Quitar ${esc(g.concepto)}">Quitar</button>` : ''}</td></tr>`).join('')}`).join('')}
+      ${claves.map(k => `<tr class="total"><td>${nombreMes(k)}</td><td class="num">${fmt((grupos[k] || []).reduce((s, g) => s + Number(g.monto || 0), 0) + liaExtra(k).total)}</td><td></td></tr>
+        ${liaFilas(k)}${(grupos[k] || []).sort((a, b) => (b.fecha || '') < (a.fecha || '') ? -1 : 1).map(g => `<tr><td>${esc(g.concepto)}</td><td class="num">${fmt(g.monto)}</td><td>${g.id ? `<button type="button" class="btn small" data-borrar-gasto="${esc(g.id)}" aria-label="Quitar ${esc(g.concepto)}">Quitar</button>` : ''}</td></tr>`).join('')}`).join('')}
     </tbody></table></div>
     <p class="small muted">Lo más nuevo arriba. Si algo quedó mal, quitalo y cargalo de nuevo.</p>` : '<p class="empty">Todavía no hay gastos cargados.</p>'}
   </section>
@@ -1767,7 +1767,7 @@ function vGastos() {
     <p class="small muted">En el caso de Lia, la doceava se calcula sobre lo remunerativo del recibo, más las contribuciones que paga el empleador sobre el aguinaldo (28,96 %). Las sumas no remunerativas del convenio no generan aguinaldo.</p>
     <div class="tablewrap"><table><thead><tr><th>${MESES[HOY.getMonth()][0].toUpperCase() + MESES[HOY.getMonth()].slice(1)}</th><th class="num">Sueldo del mes</th><th class="num">Aguinaldo que se guarda</th></tr></thead><tbody>
       <tr><td>Analía</td><td class="num">${fmt(gm.an)}</td><td class="num">${fmt(gm.anSac)}</td></tr>
-      <tr><td>Lia, con cargas sociales</td><td class="num">${fmt(gm.emp)}</td><td class="num">${fmt(gm.empSac)}</td></tr>
+      <tr><td>Lia, con cargas sociales, comisión y bono</td><td class="num">${fmt(gm.emp)}</td><td class="num">${fmt(gm.empSac)}</td></tr>
     </tbody></table></div>
     <p class="small muted">El sueldo de Analía parte de ${fmt(BASE.monto)} en noviembre de 2026 y se ajusta por inflación. En el prototipo el IPC es de ejemplo (2 % mensual); en el sistema real se toma del INDEC.</p>
   </section></div>
@@ -2212,6 +2212,19 @@ function vLia() {
   <section class="card"><h3>Movimientos</h3>${filas.length ? `<div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Detalle</th><th class="num">Se llevó</th><th class="num">Ganó</th><th class="num">Saldo</th></tr></thead><tbody>
     ${filas.map(({m, s}) => `<tr><td>${fechaCorta(m.fecha)}</td><td>${esc(m.detalle)}</td><td class="num">${m.cargo ? fmt(m.cargo) : ''}</td><td class="num">${m.pago ? fmt(m.pago) : ''}</td><td class="num">${sal(s)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Sin movimientos.</p>'}
     <p class="small muted">Lo único que le suma a favor es la comisión (1 % de todo lo que vende el local en el mes) y el bono de ${fmt(LIA.bono)} por las redes, desde diciembre 2026. El bono entra el 1 de cada mes y la comisión va sumando con cada venta. Se calculan solos: si se anula una venta, la comisión se corrige sola.</p></section>`;
+}
+function liaExtra(k) {
+  if (k < LIA.desde) return {com: 0, bono: 0, total: 0, est: false, vend: 0};
+  const hoy = d2s(HOY).slice(0, 7);
+  if (k <= hoy) { const vend = ventasDelMes(k), com = Math.round(vend * LIA.comision); return {com, bono: LIA.bono, total: com + LIA.bono, est: false, vend, curso: k === hoy}; }
+  const prev = [1, 2, 3].map(i => { const d = new Date(HOY.getFullYear(), HOY.getMonth() - i, 1); return ventasDelMes(mesKey(d.getFullYear(), d.getMonth())); }).filter(x => x > 0);
+  const vend = prev.length ? prev.reduce((a, b) => a + b, 0) / prev.length : 0, com = Math.round(vend * LIA.comision);
+  return {com, bono: LIA.bono, total: com + LIA.bono, est: true, vend};
+}
+function liaFilas(k) {
+  const x = liaExtra(k); if (!x.total) return '';
+  return `<tr><td>Comisión de Lia: 1 % de ${fmt(x.vend)} vendidos${x.curso ? ' hasta hoy' : ''} <span class="small muted">· la cobra en productos, se calcula sola</span></td><td class="num">${fmt(x.com)}</td><td></td></tr>
+    <tr><td>Bono de Lia por las redes <span class="small muted">· lo cobra en productos, se calcula solo</span></td><td class="num">${fmt(x.bono)}</td><td></td></tr>`;
 }
 function opcionesArts() { return Object.values(S.arts).filter(a => a.stock > 0).sort((a, b) => a.nombre.localeCompare(b.nombre)).map(a => `<option value="${a.cod}">${esc(a.nombre + ' · ' + a.color + ' · ' + a.talle)}</option>`).join(''); }
 function vCuentas() {
