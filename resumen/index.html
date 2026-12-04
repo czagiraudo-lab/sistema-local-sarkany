@@ -2021,11 +2021,11 @@ async function armarReel(p) {
   }
   const ov = document.createElement('div'); ov.id = 'reel-ov'; ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#fff;font-size:16px';
   cv.style.cssText = 'height:min(74vh,820px);width:auto;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,.5)';
-  const est = document.createElement('div'), cancelar = document.createElement('button'); est.textContent = 'Armando el reel…'; cancelar.type = 'button'; cancelar.className = 'btn'; cancelar.textContent = 'Cancelar';
+  const est = document.createElement('div'), cancelar = document.createElement('button'); est.textContent = 'Armando el reel…'; cancelar.type = 'button'; cancelar.className = 'btn'; cancelar.style.color = '#141414'; cancelar.textContent = 'Cancelar';
   ov.append(cv, est, cancelar); document.body.appendChild(ov);
   let cancelado = false; cancelar.onclick = () => { cancelado = true; };
   dibujar(0);
-  const rec = new MediaRecorder(cv.captureStream(30), {mimeType: tipo, videoBitsPerSecond: 8000000}), partes = [];
+  const rec = new MediaRecorder(cv.captureStream(30), {mimeType: tipo, videoBitsPerSecond: 5000000}), partes = [];
   rec.ondataavailable = e => { if (e.data && e.data.size) partes.push(e.data); };
   const fin = new Promise(r => { rec.onstop = r; });
   rec.start(500); const t0 = performance.now();
