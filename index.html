@@ -1928,6 +1928,7 @@ function vPromos() {
     <div class="pv-imgs">${promoImgs && promoImgs.id === p.id ? promoImgs.urls.map((u, i) => `<img src="${u}" alt="Imagen ${i + 1} de la publicación">`).join('') : '<p class="muted">Armando las imágenes…</p>'}</div>
     <div class="row"><button type="button" class="btn primary" id="pv-compartir"${promoImgs && promoImgs.id === p.id ? '' : ' disabled'}>Compartir</button><button type="button" class="btn" id="pv-bajar"${promoImgs && promoImgs.id === p.id ? '' : ' disabled'}>Bajar las imágenes</button><button type="button" class="btn" id="pv-copiar">Copiar el texto</button></div>
     <div class="field"><label for="pv-texto">Texto para la publicación</label><textarea id="pv-texto" rows="9">${esc(textoPromo(p))}</textarea></div>
+    ${tablaPreciosPromo(p)}
     <p class="small muted">En el celular, «Compartir» abre Instagram con las imágenes y deja el texto copiado para pegarlo. En la compu, bajá las imágenes y subilas desde instagram.com.</p></section></div>` : ''}`;
 }
 const FUENTE = '"Helvetica Neue", Helvetica, Arial, sans-serif';
@@ -1995,7 +1996,57 @@ async function compartirPromo(p) {
   bajarPromo(p); aviso('Este equipo no puede compartir directo: se bajaron las imágenes y el texto quedó copiado.');
 }
 function bajarPromo(p) { promoImgs.urls.forEach((u, i) => setTimeout(() => { const a = document.createElement('a'); a.href = u; a.download = `promo-${p.fecha}-${String(i + 1).padStart(2, '0')}.jpg`; document.body.appendChild(a); a.click(); a.remove(); }, i * 350)); }
-function cerrarPromo() { promoVer = null; render(); }
+let promoPx = null; // precios que Analía está cambiando: {id, v: {cod: {ef, tar}}}
+const fmtPx = n => Math.round(Number(n) || 0).toLocaleString('es-AR');
+function gananciaPromo(a, precio, medio, cuotas) {
+  const c = a && costoAct(a); if (!(c > 0) || !(precio > 0)) return null;
+  const fee = medio === 'tarjeta' ? ARANCEL + (CF[cuotas] || 0) : 0;
+  return precio * ((1 - IIBB) / 1.21 - fee) / c - 1;
+}
+function ganaHtml(x) { return x == null ? '<span class="muted">—</span>' : x < 0 ? `<span style="color:var(--bad)">pierde ${Math.max(1, Math.round(-x * 100))} %</span>` : `<span class="muted">gana ${Math.round(x * 100)} %</span>`; }
+function pxValor(it, k) { const d = promoPx && promoPx.v[it.cod]; return d && d[k] != null ? d[k] : fmtPx(it[k]); }
+function pxCambios(p) { return p.items.filter(it => { const d = promoPx && promoPx.v[it.cod]; return d && (Math.round(num(pxValor(it, 'ef'))) !== it.ef || Math.round(num(pxValor(it, 'tar'))) !== it.tar); }).length; }
+function tablaPreciosPromo(p) {
+  if (p.fecha < d2s(HOY)) return '';
+  if (!promoPx || promoPx.id !== p.id) promoPx = {id: p.id, v: {}};
+  const filas = p.items.map((it, i) => ({it, i, a: S.arts[it.cod]})).filter(x => x.a), n = pxCambios(p);
+  return `<h3 style="margin-top:14px">Precios de cada par</h3>
+    <p class="small muted">Si querés, cambiá el precio de algún par. Al lado ves cuánto ganás o perdés sobre el costo actualizado, ya descontados IVA, Ingresos Brutos y la tarjeta. Podés dejar uno que pierde, por ejemplo para sacarte de encima un par de hace mucho.</p>
+    <div class="tablewrap"><table><thead><tr><th>Par</th><th class="num">Efectivo o transf.</th><th class="num">Tarjeta${p.cuotas > 1 ? ' (' + p.cuotas + ' cuotas)' : ''}</th><th class="num">Lista</th></tr></thead><tbody>
+    ${filas.map(({it, i, a}) => `<tr><td><b>${esc(a.nombre)}</b>${colorNombre(a) ? ' · ' + esc(colorNombre(a)) : ''} · talle ${esc(a.talle)}</td>
+      <td class="num"><input type="text" inputmode="decimal" autocomplete="off" data-monto data-px="${esc(it.cod)}" data-px-k="ef" value="${esc(pxValor(it, 'ef'))}" aria-label="Precio en efectivo de ${esc(a.nombre)} talle ${esc(a.talle)}" style="width:110px;text-align:right"><div class="small" id="pxg-${i}-ef">${ganaHtml(gananciaPromo(a, num(pxValor(it, 'ef')), 'efectivo', 1))}</div></td>
+      <td class="num"><input type="text" inputmode="decimal" autocomplete="off" data-monto data-px="${esc(it.cod)}" data-px-k="tar" value="${esc(pxValor(it, 'tar'))}" aria-label="Precio con tarjeta de ${esc(a.nombre)} talle ${esc(a.talle)}" style="width:110px;text-align:right"><div class="small" id="pxg-${i}-tar">${ganaHtml(gananciaPromo(a, num(pxValor(it, 'tar')), 'tarjeta', p.cuotas))}</div></td>
+      <td class="num">${fmtP(it.lista)}</td></tr>`).join('')}</tbody></table></div>
+    <div class="row" style="margin-top:8px"><button type="button" class="btn primary" id="px-guardar"${n ? '' : ' disabled'}>${n ? 'Guardar los precios (' + n + (n === 1 ? ' par cambiado)' : ' pares cambiados)') : 'Guardar los precios'}</button><button type="button" class="btn" id="px-calc">Volver a los calculados (${p.margen} %)</button></div>`;
+}
+async function guardarPreciosPromo(p, b) {
+  const items = p.items.map(it => ({...it, ef: Math.round(num(pxValor(it, 'ef'))), tar: Math.round(num(pxValor(it, 'tar')))}));
+  const mal = items.find(it => !(it.ef > 0) || !(it.tar > 0));
+  if (mal) { const a = S.arts[mal.cod]; aviso(`Revisá el precio de ${a ? a.nombre + ' talle ' + a.talle : mal.cod}: está vacío o mal escrito.`, true); return; }
+  const pierden = items.filter(it => { const a = S.arts[it.cod]; return a && (gananciaPromo(a, it.ef, 'efectivo', 1) < 0 || gananciaPromo(a, it.tar, 'tarjeta', p.cuotas) < 0); }).length;
+  b.disabled = true;
+  try { await grabar(db.from('promos').update({items}).eq('id', p.id)); } catch (e) { b.disabled = false; return; }
+  p.items = items; promoPx = null; promoImgs = null; render();
+  aviso('Precios guardados. Rehaciendo las imágenes…' + (pierden ? ` Ojo: ${pierden === 1 ? 'un par queda' : pierden + ' pares quedan'} por debajo del costo.` : ''));
+}
+document.addEventListener('input', ev => {
+  const t = ev.target; if (!t || !t.dataset || !t.dataset.px || !promoPx) return;
+  const p = (S.promos || []).find(x => x.id === promoPx.id); if (!p) return;
+  const k = t.dataset.pxK, i = p.items.findIndex(x => x.cod === t.dataset.px); if (i < 0) return;
+  (promoPx.v[t.dataset.px] = promoPx.v[t.dataset.px] || {})[k] = t.value;
+  const a = S.arts[t.dataset.px], g = document.getElementById(`pxg-${i}-${k}`);
+  if (g) g.innerHTML = ganaHtml(gananciaPromo(a, num(t.value), k === 'ef' ? 'efectivo' : 'tarjeta', k === 'ef' ? 1 : p.cuotas));
+  const b = $('#px-guardar'), n = pxCambios(p);
+  if (b) { b.disabled = !n; b.textContent = n ? 'Guardar los precios (' + n + (n === 1 ? ' par cambiado)' : ' pares cambiados)') : 'Guardar los precios'; }
+});
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('#px-guardar,#px-calc'); if (!b || !promoPx) return;
+  const p = (S.promos || []).find(x => x.id === promoPx.id); if (!p) return;
+  if (b.id === 'px-guardar') { guardarPreciosPromo(p, b); return; }
+  for (const it of p.items) { const a = S.arts[it.cod]; if (a) promoPx.v[it.cod] = {ef: fmtPx(precioPromo(a, 'efectivo', 1, p.margen)), tar: fmtPx(precioPromo(a, 'tarjeta', p.cuotas, p.margen))}; }
+  render();
+});
+function cerrarPromo() { promoVer = null; promoPx = null; render(); }
 document.addEventListener('click', ev => {
   if (promoVer && ev.target.classList && ev.target.classList.contains('modal-fondo')) { cerrarPromo(); return; }
   const b = ev.target.closest && ev.target.closest('[data-pr-rubro],[data-pr-todos],[data-pr-ver],[data-pr-borrar],[data-promo-dia],#pr-guardar,#pr-limpiar,#pv-cerrar,#pv-compartir,#pv-bajar,#pv-copiar'); if (!b) return;
