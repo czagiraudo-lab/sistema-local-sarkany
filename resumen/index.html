@@ -1888,7 +1888,7 @@ function textoPromo(p) {
   const its = p.items.map(it => ({it, a: S.arts[it.cod]})).filter(x => x.a), unicos = its.every(x => x.it.unico);
   const tj = p.cuotas > 1 ? `con tarjeta en ${p.cuotas} cuotas sin interés` : 'con tarjeta';
   const dto = Math.max(0, ...its.map(({it}) => it.lista > 0 ? Math.floor((1 - it.ef / it.lista) * 100) : 0));
-  return `${p.titulo.toUpperCase()}\nSólo este ${fechaPromo(p.fecha)}: últimos pares de temporadas anteriores${dto >= 10 ? `, hasta ${dto} % menos` : ' a precio especial'}.\n\n`
+  return `${p.titulo.toUpperCase()}\nSólo este ${fechaPromo(p.fecha)}: últimos pares${dto >= 10 ? `, hasta ${dto} % menos` : ' a precio especial'}.\n\n`
     + `Efectivo o transferencia / ${tj}:\n`
     + its.map(({it, a}) => `▪️ ${a.nombre}${colorNombre(a) ? ' ' + colorNombre(a).toLowerCase() : ''}, talle ${a.talle}: ${fmtP(it.ef)} / ${fmtP(it.tar)}`).join('\n')
     + `\n\n${unicos ? 'Hay un solo par de cada uno: el primero que llega se lo lleva.' : 'Stock limitado: hasta agotar.'}\nTe esperamos en el local.\n\n#Sarkany #SarkanyVillaMaria #VillaMaria #ParesUnicos #Promo`;
