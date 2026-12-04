@@ -2488,7 +2488,8 @@ async function guardarNuevaCli(b) {
   b.disabled = true;
   let r = ya;
   if (!ya) {
-    try { r = await grabar(db.from('clientas').insert({nombre, instagram: ig || null, whatsapp: wa || null, calza: calza || null, creado_por: PERFIL.nombre}).select('*').single()); } catch (e) { b.disabled = false; return; }
+    const enCtas = Object.keys(S.ctas.clientes).find(n => claveCli(n) === claveCli(nombre)); // así la ficha queda escrita igual que la cuenta
+    try { r = await grabar(db.from('clientas').insert({nombre: enCtas || nombre, instagram: ig || null, whatsapp: wa || null, calza: calza || null, creado_por: PERFIL.nombre}).select('*').single()); } catch (e) { b.disabled = false; return; }
     r.avisos = r.avisos || []; (S.clientas = S.clientas || []).push(r);
   }
   if (st) {
