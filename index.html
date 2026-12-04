@@ -2589,7 +2589,7 @@ function tandaHtml() {
     return `<tr><td><b>${esc(c.nombre)}</b><div class="small muted">${c.instagram ? '@' + esc(c.instagram) : 'WhatsApp ' + esc(c.whatsapp)}</div></td><td>${esc(perfilClienta(c).talles.join(', '))}</td>
       <td>${xs.length} ${xs.length === 1 ? 'par' : 'pares'}<div class="small muted">${xs.slice(0, 4).map(x => esc(x.a.nombre)).join(', ')}${xs.length > 4 ? '…' : ''}</div></td><td>${ua ? (hace === 0 ? 'hoy' : 'hace ' + hace + (hace === 1 ? ' día' : ' días')) : '—'}</td><td style="text-align:right">${acc}</td></tr>
       ${v ? `<tr><td colspan="5"><div class="row" style="gap:16px;align-items:flex-start;flex-wrap:wrap">
-        <video src="${tandaVid.url}" controls playsinline style="max-height:360px;border-radius:12px;background:#000"></video>
+        <video src="${tandaVid.url}#t=2.4" controls playsinline style="max-height:360px;border-radius:12px;background:#000"></video>
         <div style="flex:1 1 320px;display:grid;gap:8px"><label for="td-msg" class="small muted">Mensaje (podés cambiarlo)</label><textarea id="td-msg" rows="9">${esc(tandaVid.msg)}</textarea>
         <div class="row"><button type="button" class="btn primary" id="td-enviar">${c.instagram ? 'Escribile' : 'Escribile por WhatsApp'}</button><button type="button" class="btn" id="td-bajar">Bajar el video</button><button type="button" class="btn" id="td-cerrar">Cancelar</button></div>
         <p class="small muted">«Escribile» baja el video a Descargas, copia el mensaje y abre ${c.instagram ? 'su Instagram: tocá «Enviar mensaje», pegá el texto (Ctrl+V) y con el ícono de la foto adjuntá el video' : 'su WhatsApp con el mensaje: adjuntá el video con el clip'}.</p></div></div></td></tr>` : ''}`;
