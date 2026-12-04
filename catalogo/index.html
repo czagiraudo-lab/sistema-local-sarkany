@@ -96,7 +96,7 @@ const LETRAS = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const unico = t => /^(u|único|unico|ú)$/i.test(String(t).trim());
-const ordenTalle = (a, b) => { const k = t => unico(t) ? [3, 0] : /^\d+$/.test(t) ? [0, +t] : LETRAS.includes(t.toUpperCase()) ? [1, LETRAS.indexOf(t.toUpperCase())] : [2, t]; const x = k(a), y = k(b); return x[0] - y[0] || (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0); };
+const ordenTalle = (a, b) => { const k = t => unico(t) ? [4, 0] : /^\d+$/.test(t) ? (+t >= 33 ? [0, +t] : [2, +t]) : LETRAS.includes(t.toUpperCase()) ? [1, LETRAS.indexOf(t.toUpperCase())] : [3, t]; /* calzado, letras, talles de pantalón */ const x = k(a), y = k(b); return x[0] - y[0] || (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0); };
 function colorNombre(c) { c = String(c || '').trim(); const m = /-\s*([A-Za-zÁÉÍÓÚáéíóúñÑ ]+)$/.exec(c); if (m) return m[1].trim()[0].toUpperCase() + m[1].trim().slice(1).toLowerCase(); const k = c.split(/[\s(]/)[0].toUpperCase(); return COLORES[k] ? COLORES[k] + (/gamuza/i.test(c) ? ' gamuza' : '') : ''; }
 // Temporada más nueva (SS27 = primavera-verano 2026-27 > FW26): esos modelos llevan «Nuevo».
 const valorTemp = t => { const m = /^(SS|FW)(\d\d)$/.exec(t || ''); return m ? +m[2] - (m[1] === 'SS' ? 0.5 : 0) : -1; };
