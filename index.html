@@ -1935,11 +1935,121 @@ function vPromos() {
     <div class="pv-imgs">${promoImgs && promoImgs.id === p.id ? promoImgs.urls.map((u, i) => `<img src="${u}" alt="Imagen ${i + 1} de la publicación">`).join('') : '<p class="muted">Armando las imágenes…</p>'}</div>
     <div class="row"><button type="button" class="btn primary" id="pv-compartir"${promoImgs && promoImgs.id === p.id ? '' : ' disabled'}>Compartir</button><button type="button" class="btn" id="pv-bajar"${promoImgs && promoImgs.id === p.id ? '' : ' disabled'}>Bajar las imágenes</button><button type="button" class="btn" id="pv-copiar">Copiar el texto</button></div>
     <div class="field"><label for="pv-texto">Texto para la publicación</label><textarea id="pv-texto" rows="9">${esc(textoPromo(p))}</textarea></div>
+    ${seccionReel(p)}
     ${tablaPreciosPromo(p)}
     <p class="small muted">En el celular, «Compartir» abre Instagram con las imágenes y deja el texto copiado para pegarlo. En la compu, bajá las imágenes y subilas desde instagram.com.</p></section></div>` : ''}`;
 }
 const FUENTE = '"Helvetica Neue", Helvetica, Arial, sans-serif';
-function cargarImg(src) { return new Promise(r => { if (!src) { r(null); return; } const im = new Image(); im.onload = () => r(im); im.onerror = () => r(null); im.src = src; }); }
+let promoReel = null; // {id, items (JSON), blob, url, ext}
+const REEL = {intro: 3.2, par: 2.3, cierre: 3.4};
+const cl01 = t => Math.max(0, Math.min(1, t)), eOut = t => 1 - Math.pow(1 - cl01(t), 3);
+const eBack = t => { t = cl01(t); const k = 1.70158; return 1 + (k + 1) * Math.pow(t - 1, 3) + k * Math.pow(t - 1, 2); };
+function tipoReel() { return ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || ''; }
+function seccionReel(p) {
+  if (promoReel && (promoReel.id !== p.id || promoReel.items !== JSON.stringify(p.items))) { URL.revokeObjectURL(promoReel.url); promoReel = null; }
+  const seg = Math.round(REEL.intro + p.items.length * REEL.par + REEL.cierre), listas = promoImgs && promoImgs.id === p.id;
+  return `<h3 style="margin-top:14px">Reel</h3>
+    ${promoReel ? `<video src="${promoReel.url}" controls playsinline style="display:block;max-height:440px;max-width:100%;border-radius:12px;background:#000;margin-bottom:8px"></video>
+    <div class="row"><button type="button" class="btn primary" id="pv-reel-compartir">Compartir el reel</button><button type="button" class="btn" id="pv-reel-bajar">Bajar el reel</button><button type="button" class="btn" id="pv-reel">Volver a armarlo</button></div>
+    ${promoReel.ext !== 'mp4' ? '<div class="note warn">Este navegador lo armó en WebM, que Instagram puede no aceptar. Armalo desde el celular o desde Chrome actualizado, que lo hacen en MP4.</div>' : ''}`
+    : `<div class="row"><button type="button" class="btn primary" id="pv-reel"${listas ? '' : ' disabled'}>Armar el reel</button></div>`}
+    <p class="small muted">Video vertical de unos ${seg} segundos para Reels, historias de Instagram y Facebook y estados de WhatsApp. Se arma mirándolo: tarda lo mismo que dura. Sale sin música: al subirlo en Instagram tocá «Música» y elegí un tema de la biblioteca (en las cuentas de empresa Instagram ofrece música libre de derechos; usá esa).</p>`;
+}
+async function armarReel(p) {
+  const tipo = tipoReel();
+  if (!tipo || !HTMLCanvasElement.prototype.captureStream) { aviso('Este navegador no puede armar videos. Probá con Chrome actualizado.', true); return; }
+  const W = 1080, H = 1920, fd = s2d(p.fecha), cuando = 'SÓLO ESTE ' + DIAS[fd.getDay()].toUpperCase() + ' ' + fd.getDate() + '/' + (fd.getMonth() + 1);
+  const its = p.items.map(it => ({it, a: S.arts[it.cod]})).filter(x => x.a); if (!its.length) return;
+  const fotos = await Promise.all(its.map(x => cargarImg(x.it.foto || x.a.foto)));
+  const total = REEL.intro + its.length * REEL.par + REEL.cierre, unicos = its.every(x => x.it.unico);
+  const maxDto = Math.max(...its.map(x => x.it.lista > 0 ? 1 - x.it.ef / x.it.lista : 0));
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
+  const bc = document.createElement('canvas'); bc.width = W; bc.height = H; const b = bc.getContext('2d');
+  const pal = p.titulo.toUpperCase().split(/\s+/), lin = []; b.font = `800 124px ${FUENTE}`;
+  for (const w of pal) { const l = lin.length ? lin[lin.length - 1] + ' ' + w : w; if (lin.length && b.measureText(l).width <= 960) lin[lin.length - 1] = l; else lin.push(w); }
+  const marca = (y, col, size, sp) => { b.textAlign = 'left'; b.fillStyle = col; b.font = `500 ${size}px ${FUENTE}`; espaciado(b, 'SARKANY VILLA MARÍA', W / 2, y, sp); };
+  const pop = (k, x, y, f) => { b.save(); b.translate(x, y); b.scale(k, k); f(); b.restore(); };
+  function intro(t) {
+    b.globalAlpha = 1; b.fillStyle = '#141414'; b.fillRect(0, 0, W, H); b.textBaseline = 'alphabetic';
+    b.globalAlpha = eOut(t / 0.6); marca(330, '#fff', 34, 10);
+    let y = 620;
+    lin.slice(0, 3).forEach((l, i) => { const k = eOut((t - 0.3 - i * 0.18) / 0.5); b.globalAlpha = k; b.fillStyle = '#fff'; ajustar(b, l, 960, 124, 800); b.textAlign = 'center'; b.fillText(l, W / 2, y + (1 - k) * 60); y += 138; });
+    b.globalAlpha = cl01((t - 1.0) / 0.2); b.textAlign = 'center';
+    pop(Math.max(0.01, eBack((t - 1.0) / 0.5)), W / 2, y + 40, () => { b.fillStyle = '#E8C36A'; b.font = `700 62px ${FUENTE}`; b.fillText(cuando, 0, 0); });
+    b.globalAlpha = eOut((t - 1.4) / 0.5); b.fillStyle = '#fff'; b.font = `400 46px ${FUENTE}`;
+    b.fillText(maxDto >= 0.1 ? `Hasta ${Math.floor(maxDto * 100)} % menos · ${its.length} ${its.length === 1 ? 'par' : 'pares'}` : `${its.length} ${its.length === 1 ? 'par' : 'pares'} a precio especial`, W / 2, y + 130);
+    const fs = fotos.filter(Boolean).slice(0, 3), n = Math.max(1, fs.length), tw = (W - 120 - (n - 1) * 24) / n;
+    fs.forEach((im, i) => { const k = eOut((t - 1.7 - i * 0.15) / 0.5); b.globalAlpha = k; const x = 60 + i * (tw + 24), yy = y + 220 + (1 - k) * 120; b.fillStyle = '#fff'; rect(b, x, yy, tw, tw, 22); b.fill(); fotoEn(b, im, x + 16, yy + 16, tw - 32, tw - 32); });
+    b.globalAlpha = eOut((t - 2.2) / 0.5); b.fillStyle = '#bdbdbd'; b.font = `400 38px ${FUENTE}`; b.textAlign = 'center'; b.fillText(unicos ? 'Un solo par de cada uno' : 'Stock limitado', W / 2, H - 170);
+    b.globalAlpha = 1;
+  }
+  function par(i, u) {
+    const {it, a} = its[i], im = fotos[i];
+    b.globalAlpha = 1; b.fillStyle = '#F4F1EC'; b.fillRect(0, 0, W, H);
+    b.fillStyle = '#141414'; b.fillRect(0, 0, W, 170); b.fillStyle = '#E8C36A'; b.textAlign = 'center'; b.font = `700 54px ${FUENTE}`; b.fillText(cuando, W / 2, 108);
+    b.fillStyle = '#fff'; rect(b, 60, 230, W - 120, 1000, 28); b.fill();
+    b.save(); rect(b, 60, 230, W - 120, 1000, 28); b.clip(); const z = 1 + 0.07 * (u / REEL.par); b.translate(W / 2, 730); b.scale(z, z); b.translate(-W / 2, -730);
+    if (im) fotoEn(b, im, 110, 280, W - 220, 900); else { b.fillStyle = '#9a9a9a'; b.font = `600 56px ${FUENTE}`; b.fillText(a.nombre, W / 2, 750); }
+    b.restore();
+    if (it.unico) pop(Math.max(0.01, eBack((u - 0.25) / 0.4)), 100, 300, () => { b.font = `800 40px ${FUENTE}`; const t = 'PAR ÚNICO', w = b.measureText(t).width + 56; b.fillStyle = '#A13A3A'; rect(b, 0, -40, w, 76, 38); b.fill(); b.fillStyle = '#fff'; b.textAlign = 'left'; b.fillText(t, 28, 12); });
+    pop(Math.max(0.01, eBack((u - 0.35) / 0.4)), W - 160, 340, () => { b.fillStyle = '#141414'; b.beginPath(); b.arc(0, 0, 82, 0, Math.PI * 2); b.fill(); b.fillStyle = '#fff'; b.textAlign = 'center'; b.font = `600 24px ${FUENTE}`; b.fillText('TALLE', 0, -26); b.font = `800 64px ${FUENTE}`; b.fillText(String(a.talle), 0, 40); });
+    const k1 = eOut((u - 0.15) / 0.45); b.globalAlpha = k1; b.textAlign = 'left'; b.fillStyle = '#141414'; ajustar(b, a.nombre, W - 120, 88, 800); b.fillText(a.nombre, 60 - (1 - k1) * 80, 1350);
+    b.fillStyle = '#555'; b.font = `500 44px ${FUENTE}`; b.fillText((colorNombre(a) ? colorNombre(a) + ' · ' : '') + 'Talle ' + a.talle, 60 - (1 - k1) * 80, 1415);
+    b.textAlign = 'right'; b.fillStyle = '#8a8a8a'; b.font = `400 40px ${FUENTE}`; const ant = 'Antes ' + fmtP(it.lista); b.fillText(ant, W - 60, 1415); const aw = b.measureText(ant).width; b.fillRect(W - 60 - aw, 1402, aw * cl01((u - 0.5) / 0.3), 4);
+    b.globalAlpha = cl01((u - 0.45) / 0.15);
+    pop(Math.max(0.01, eBack((u - 0.45) / 0.45)), 60, 1590, () => { b.textAlign = 'left'; b.fillStyle = '#141414'; ajustar(b, fmtP(it.ef), 600, 124, 800); b.fillText(fmtP(it.ef), 0, 0); });
+    b.textAlign = 'left'; b.fillStyle = '#555'; b.font = `500 36px ${FUENTE}`; b.fillText('efectivo o transferencia', 60, 1650);
+    b.globalAlpha = eOut((u - 0.7) / 0.4); b.textAlign = 'right'; b.fillStyle = '#141414'; b.font = `700 64px ${FUENTE}`; b.fillText(fmtP(it.tar), W - 60, 1575);
+    b.fillStyle = '#555'; b.font = `500 32px ${FUENTE}`; b.fillText(p.cuotas > 1 ? `tarjeta: ${p.cuotas} cuotas de ${fmtP(it.tar / p.cuotas)}` : 'con tarjeta', W - 60, 1630);
+    b.globalAlpha = 1; marca(H - 80, '#9a9a9a', 28, 7);
+    b.fillStyle = '#d9d4cc'; b.fillRect(60, H - 150, W - 120, 6); b.fillStyle = '#141414'; b.fillRect(60, H - 150, (W - 120) * (i + cl01(u / REEL.par)) / its.length, 6);
+  }
+  function cierre(u) {
+    b.globalAlpha = 1; b.fillStyle = '#141414'; b.fillRect(0, 0, W, H); b.textAlign = 'center';
+    b.globalAlpha = cl01(u / 0.2); pop(Math.max(0.01, eBack(u / 0.5)), W / 2, 760, () => { b.fillStyle = '#E8C36A'; b.font = `700 66px ${FUENTE}`; b.fillText(cuando, 0, 0); });
+    const k = eOut((u - 0.35) / 0.5); b.globalAlpha = k; b.fillStyle = '#fff'; ajustar(b, 'Te esperamos en el local', 960, 92, 800); b.fillText('Te esperamos en el local', W / 2, 900 + (1 - k) * 50);
+    b.globalAlpha = eOut((u - 0.8) / 0.5); b.fillStyle = '#d0d0d0'; b.font = `400 44px ${FUENTE}`;
+    (unicos ? ['Un solo par de cada uno:', 'el primero que llega se lo lleva.'] : ['Stock limitado:', 'vení temprano.']).forEach((l, i) => b.fillText(l, W / 2, 1010 + i * 60));
+    b.globalAlpha = eOut((u - 1.2) / 0.6); marca(1300, '#fff', 40, 12); b.globalAlpha = 1;
+  }
+  function dibujar(t) {
+    let u, a = 1;
+    if (t < REEL.intro) intro(t);
+    else if (t < REEL.intro + its.length * REEL.par) { const r = t - REEL.intro, i = Math.min(its.length - 1, Math.floor(r / REEL.par)); u = r - i * REEL.par; par(i, u); if (u < 0.3) a = 0.14; }
+    else { u = t - REEL.intro - its.length * REEL.par; cierre(u); if (u < 0.3) a = 0.14; }
+    c.globalAlpha = a; c.drawImage(bc, 0, 0); c.globalAlpha = 1;
+  }
+  const ov = document.createElement('div'); ov.id = 'reel-ov'; ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#fff;font-size:16px';
+  cv.style.cssText = 'height:min(74vh,820px);width:auto;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,.5)';
+  const est = document.createElement('div'), cancelar = document.createElement('button'); est.textContent = 'Armando el reel…'; cancelar.type = 'button'; cancelar.className = 'btn'; cancelar.textContent = 'Cancelar';
+  ov.append(cv, est, cancelar); document.body.appendChild(ov);
+  let cancelado = false; cancelar.onclick = () => { cancelado = true; };
+  dibujar(0);
+  const rec = new MediaRecorder(cv.captureStream(30), {mimeType: tipo, videoBitsPerSecond: 8000000}), partes = [];
+  rec.ondataavailable = e => { if (e.data && e.data.size) partes.push(e.data); };
+  const fin = new Promise(r => { rec.onstop = r; });
+  rec.start(500); const t0 = performance.now();
+  await new Promise(res => { const paso = () => { const t = (performance.now() - t0) / 1000; if (cancelado || t >= total) { res(); return; } dibujar(t); est.textContent = `Armando el reel… faltan ${Math.ceil(total - t)} s. No cambies de pestaña.`; requestAnimationFrame(paso); }; requestAnimationFrame(paso); });
+  rec.stop(); await fin; ov.remove();
+  if (cancelado) return;
+  if (promoReel) URL.revokeObjectURL(promoReel.url);
+  const blob = new Blob(partes, {type: tipo.split(';')[0]});
+  promoReel = {id: p.id, items: JSON.stringify(p.items), blob, url: URL.createObjectURL(blob), ext: tipo.startsWith('video/mp4') ? 'mp4' : 'webm'};
+  render(); aviso('Reel listo. Miralo y compartilo.');
+}
+async function compartirReel(p) {
+  const f = new File([promoReel.blob], `reel-${p.fecha}.${promoReel.ext}`, {type: promoReel.blob.type}), txt = textoPromo(p);
+  try { await navigator.clipboard.writeText(txt); } catch (e) {}
+  if (navigator.canShare && navigator.canShare({files: [f]})) { try { await navigator.share({files: [f], title: p.titulo, text: txt}); aviso('El texto quedó copiado: pegalo en la publicación.'); } catch (e) {} return; }
+  bajarReel(p); aviso('Este equipo no puede compartir directo: se bajó el reel y el texto quedó copiado.');
+}
+function bajarReel(p) { const a = document.createElement('a'); a.href = promoReel.url; a.download = `reel-${p.fecha}.${promoReel.ext}`; document.body.appendChild(a); a.click(); a.remove(); }
+document.addEventListener('click', ev => {
+  const x = ev.target.closest && ev.target.closest('#pv-reel,#pv-reel-compartir,#pv-reel-bajar'); if (!x) return;
+  const p = promoVer && (S.promos || []).find(y => y.id === promoVer); if (!p) return;
+  if (x.id === 'pv-reel') armarReel(p); else if (x.id === 'pv-reel-compartir' && promoReel) compartirReel(p); else if (promoReel) bajarReel(p);
+});
+function cargarImg(src) { return new Promise(r => { if (!src) { r(null); return; } const im = new Image(); if (/^https?:/.test(src) && !src.startsWith(location.origin)) im.crossOrigin = 'anonymous'; im.onload = () => r(im); im.onerror = () => r(null); im.src = src; }); }
 function ajustar(c, t, max, size, peso) { let s = size; c.font = `${peso} ${s}px ${FUENTE}`; while (c.measureText(t).width > max && s > 20) { s -= 2; c.font = `${peso} ${s}px ${FUENTE}`; } return s; }
 function espaciado(c, t, x, y, sp) { const w = [...t].reduce((s, ch) => s + c.measureText(ch).width + sp, -sp); let cx = x - w / 2; for (const ch of t) { c.fillText(ch, cx, y); cx += c.measureText(ch).width + sp; } }
 function fotoEn(c, im, x, y, w, h) { if (!im) return; const k = Math.min(w / im.width, h / im.height), dw = im.width * k, dh = im.height * k; c.drawImage(im, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); }
