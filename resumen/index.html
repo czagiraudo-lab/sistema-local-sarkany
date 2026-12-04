@@ -1961,7 +1961,7 @@ async function armarImagenes(p) {
   c.fillText(`Hasta ${Math.round(maxDto * 100)} % menos · ${its.length} ${its.length === 1 ? 'par' : 'pares'}`, W / 2, y + 90);
   const fs = fotos.filter(Boolean).slice(0, 3), n = Math.max(1, fs.length), tw = (W - 120 - (n - 1) * 24) / n, th = Math.min(tw, 1350 - (y + 150) - 150);
   fs.forEach((im, i) => { const x = 60 + i * (tw + 24); c.fillStyle = '#fff'; rect(c, x, y + 150, tw, th, 18); c.fill(); fotoEn(c, im, x + 16, y + 166, tw - 32, th - 32); });
-  c.fillStyle = '#bdbdbd'; c.font = `400 30px ${FUENTE}`; c.fillText(its.every(x => x.it.unico) ? 'Un solo par de cada uno · Temporadas anteriores' : 'Stock limitado · Temporadas anteriores', W / 2, H - 70);
+  c.fillStyle = '#bdbdbd'; c.font = `400 30px ${FUENTE}`; c.fillText(its.every(x => x.it.unico) ? 'Un solo par de cada uno' : 'Stock limitado', W / 2, H - 70);
   urls.push(cv.toDataURL('image/jpeg', 0.9));
   // Una por par
   its.forEach(({it, a}, i) => {
