@@ -2714,7 +2714,7 @@ function catalogoHtml() {
   for (const a of Object.values(S.arts)) { if (!(a.stock > 0)) continue; const k = a.rubro + '|' + a.nombre + '|' + (a.color || ''); m[k] = m[k] || {a, foto: false}; if (a.foto) m[k].foto = true; }
   const xs = Object.values(m), sin = xs.filter(x => !x.foto), con = xs.length - sin.length;
   return `<section class="card"><h3>Catálogo para las clientas</h3>
-    <p class="small muted">Una página con todo lo que hay hoy en el local, con foto y los talles que quedan, <b>sin precios</b>: la clienta elige y te consulta por Instagram. Se arma sola con el stock: lo que se vende o se reserva desaparece. Ponelo en la bio de Instagram y mandalo cuando te pregunten «qué tenés».</p>
+    <p class="small muted">Una página con todo lo que hay hoy en el local, con foto y los talles que quedan, <b>sin precios</b>: la clienta elige y te consulta por Instagram o WhatsApp. Se arma sola con el stock: lo que se vende o se reserva desaparece. Ponelo en la bio de Instagram y mandalo cuando te pregunten «qué tenés».</p>
     <div class="row"><input type="text" readonly value="${CATALOGO_URL}" style="flex:1;min-width:240px" aria-label="Link del catálogo"><button type="button" class="btn primary" id="cat-copiar">Copiar el link</button><a class="btn" href="${CATALOGO_URL}" target="_blank" rel="noopener" style="text-decoration:none">Ver el catálogo</a></div>
     <p class="small muted">${con} modelos con foto.${sin.length ? ` ${sin.length === 1 ? 'Uno no aparece porque no tiene' : sin.length + ' no aparecen porque no tienen'} foto: ${sin.slice(0, 12).map(x => esc(x.a.nombre)).join(', ')}${sin.length > 12 ? '…' : '.'} La foto se carga desde Stock.` : ''}</p></section>`;
 }
