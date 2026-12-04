@@ -2401,7 +2401,7 @@ function liaFilas(k) {
   return `<tr><td>Comisión de Lia: 1 % de ${fmt(x.vend)} vendidos${x.curso ? ' hasta hoy' : ''} <span class="small muted">· la cobra en productos, se calcula sola</span></td><td class="num">${fmt(x.com)}</td><td></td></tr>
     <tr><td>Bono de Lia por las redes <span class="small muted">· lo cobra en productos, se calcula solo</span></td><td class="num">${fmt(x.bono)}</td><td></td></tr>`;
 }
-const AVISO_DIAS = 15;
+const AVISO_DIAS = 30; // Pablo, 4/12: como mucho un aviso por mes a cada clienta
 const normIg = s => String(s || '').trim().replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/^@+/, '').replace(/[/?#].*$/, '').replace(/\s+/g, '').toLowerCase();
 const normWa = s => String(s || '').replace(/\D/g, '');
 const claveCli = s => String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
@@ -2459,7 +2459,38 @@ async function marcarSeguida(id) {
   setTimeout(render, 400);
 }
 // Pestaña Clientas
-let cliQ = '', cliCod = '', cliMsg = null, cliEdit = null;
+let cliQ = '', cliCod = '', cliMsg = null, cliEdit = null, cliNueva = '';
+function sinFicha() {
+  const tiene = new Set((S.clientas || []).map(c => claveCli(c.nombre))), ns = new Map();
+  const add = (n, de) => { n = String(n || '').trim(); const k = claveCli(n); if (!k || esLia(n) || tiene.has(k) || n.startsWith('@')) return; const x = ns.get(k) || {nombre: n, de: new Set()}; x.de.add(de); ns.set(k, x); };
+  Object.keys(S.ctas.clientes || {}).forEach(n => add(n, 'cuenta corriente')); (S.reservas || []).forEach(r => add(r.cliente, 'reserva')); S.ventas.forEach(v => { if (v.cliente && v.medio !== 'analia' && v.medio !== 'empleada') add(v.cliente, 'compras'); });
+  return [...ns.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+}
+function altaCliHtml() {
+  return `<section class="card" id="cli-alta"><h3>Agregar una clienta</h3><p class="small muted">Para las clientas de antes: las de cuenta corriente o las que conocés. Las nuevas se cargan solas desde Vender.</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><input id="cn-nombre" type="text" autocomplete="off" value="${esc(cliNueva)}" placeholder="Nombre y apellido" aria-label="Nombre" style="flex:2 1 220px"><input id="cn-ig" type="text" autocomplete="off" placeholder="@instagram" aria-label="Instagram" style="flex:1 1 150px"><input id="cn-wa" type="text" inputmode="tel" autocomplete="off" placeholder="WhatsApp" aria-label="WhatsApp" style="flex:1 1 150px"><input id="cn-calza" type="text" autocomplete="off" placeholder="Calza (ej. 38)" aria-label="Número que calza" style="flex:0 1 120px"><button type="button" class="btn primary" id="cn-guardar">Agregar</button></div></section>`;
+}
+function sinFichaHtml() {
+  const xs = sinFicha(); if (!xs.length) return '';
+  return `<section class="card"><h3>Clientas de antes sin ficha (${xs.length})</h3><p class="small muted">Están en cuentas corrientes, reservas o ventas a su nombre, pero todavía sin Instagram ni WhatsApp. Tocá «Completar ficha» y cargale lo que sepas.</p>
+    <div class="tablewrap"><table><tbody>${xs.map(x => { const ms = S.ctas.clientes[x.nombre], sd = ms ? saldo(ms) : 0;
+      return `<tr><td><b>${esc(x.nombre)}</b><div class="small muted">${[...x.de].join(' · ')}</div></td><td class="num">${sd > 0.5 ? 'Debe ' + fmt(sd) : sd < -0.5 ? 'A favor ' + fmt(-sd) : ''}</td><td style="text-align:right"><button type="button" class="btn small" data-cn-completar="${esc(x.nombre)}">Completar ficha</button></td></tr>`; }).join('')}</tbody></table></div></section>`;
+}
+async function guardarNuevaCli(b) {
+  const nombre = $('#cn-nombre').value.trim(), ig = normIg($('#cn-ig').value), wa = normWa($('#cn-wa').value), calza = $('#cn-calza').value.trim();
+  if (!nombre) { aviso('Poné el nombre de la clienta.', true); return; }
+  if (esLia(nombre)) { aviso('Lia no va en Clientas.', true); return; }
+  if (clientaDe(nombre)) { aviso(nombre + ' ya tiene ficha: buscala abajo y tocá «Editar».', true); return; }
+  b.disabled = true;
+  let r; try { r = await grabar(db.from('clientas').insert({nombre, instagram: ig || null, whatsapp: wa || null, calza: calza || null, creado_por: PERFIL.nombre}).select('*').single()); } catch (e) { b.disabled = false; return; }
+  r.avisos = r.avisos || []; (S.clientas = S.clientas || []).push(r); cliNueva = ''; render(); aviso(nombre + ' quedó en Clientas.' + (ig ? ' Está en «Para seguir».' : ''));
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('#cn-guardar,[data-cn-completar]'); if (!b) return;
+  if (b.id === 'cn-guardar') { guardarNuevaCli(b); return; }
+  cliNueva = b.dataset.cnCompletar; render();
+  setTimeout(() => { const s = $('#cli-alta'); if (s) s.scrollIntoView({block: 'center', behavior: 'smooth'}); const i = $('#cn-ig'); if (i) i.focus({preventScroll: true}); }, 30);
+});
 const ultimoAviso = c => (c.avisos || []).map(x => x.fecha).sort().pop() || null;
 const diasDesde = f => Math.round((s2d(d2s(HOY)) - s2d(f)) / 864e5);
 function promoQueViene(cod) { return (S.promos || []).filter(p => p.fecha >= d2s(HOY)).sort((x, y) => x.fecha < y.fecha ? -1 : 1).map(p => ({p, it: p.items.find(i => i.cod === cod)})).find(x => x.it) || null; }
@@ -2496,6 +2527,7 @@ function vClientas() {
         return `<tr><td><b>${esc(c.nombre)}</b><div class="small muted">${c.instagram ? '@' + esc(c.instagram) : 'WhatsApp ' + esc(c.whatsapp)}</div></td><td>${esc(p.talles.join(', '))}</td><td>${p.ultima ? fechaCorta(p.ultima) : '—'}</td><td>${ua ? (hace === 0 ? 'hoy' : 'hace ' + hace + (hace === 1 ? ' día' : ' días')) : '—'}</td>
         <td style="text-align:right">${ya ? '<span class="pill gray">Ya le avisaste este</span>' : frena ? `<span class="small muted">Esperá ${AVISO_DIAS - hace} ${AVISO_DIAS - hace === 1 ? 'día' : 'días'}</span>` : `<button type="button" class="btn small primary" data-cli-avisar="${esc(c.id)}">${c.instagram ? 'Escribile' : 'Escribile por WhatsApp'}</button>`}</td></tr>`; }).join('')}</tbody></table></div>`
       : '<p class="empty">Todavía no hay clientas con Instagram o WhatsApp que calcen ese número.</p>'}` : ''}</section>
+    ${altaCliHtml()}${sinFichaHtml()}
     <section class="card"><h3>Todas</h3>${cs.length ? `<div class="tablewrap"><table><thead><tr><th>Clienta</th><th>Instagram</th><th>WhatsApp</th><th>Calza</th><th class="num">Compras</th><th>Última</th><th>Último aviso</th><th></th></tr></thead><tbody>
     ${cs.map(c => { const p = perfilClienta(c), ua = ultimoAviso(c);
       if (cliEdit === c.id) return `<tr><td><b>${esc(c.nombre)}</b></td><td><input id="ce-ig" type="text" value="${c.instagram ? '@' + esc(c.instagram) : ''}" placeholder="@instagram" style="width:140px"></td><td><input id="ce-wa" type="text" inputmode="tel" value="${esc(c.whatsapp || '')}" style="width:130px"></td><td><input id="ce-calza" type="text" value="${esc(c.calza || '')}" placeholder="38" style="width:60px"></td><td class="num">${p.compras}</td><td>${p.ultima ? fechaCorta(p.ultima) : '—'}</td><td>${ua ? fechaCorta(ua) : '—'}</td><td style="white-space:nowrap"><button type="button" class="btn small primary" data-ce-guardar="${esc(c.id)}">Guardar</button> <button type="button" class="btn small" data-ce-cancelar="1">Cancelar</button></td></tr>`;
