@@ -2178,7 +2178,8 @@ document.addEventListener('change', ev => { if (ev.target && ev.target.id === 'd
 
 // ---- Cuenta de Lia (Analía, 4/12/2026): lo único que le suma a favor es la comisión (1 % de todo lo que vende el local en el mes)
 //      y el bono de $ 100.000 por las redes, desde diciembre 2026, y los cobra llevándose productos al precio que decide Analía.
-//      Se calculan solos con las ventas (no se graban): si se anula una venta, la comisión se corrige sola. Se acreditan al terminar el mes.
+//      Se calculan solos con las ventas (no se graban): si se anula una venta, la comisión se corrige sola. Están en el saldo desde el día 1
+//      (Pablo, 4/12): el bono entero el 1 de cada mes y la comisión del mes en curso hasta hoy, que va sumando con cada venta.
 const LIA = {desde: '2026-12', comision: 0.01, bono: 100000};
 const MESES_N = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 function ventasDelMes(m) { return S.ventas.filter(v => v.fecha.startsWith(m) && v.medio !== 'analia' && v.medio !== 'empleada').reduce((s, v) => s + totalVenta(v), 0); }
@@ -2186,14 +2187,14 @@ function liaMeses() {
   const hoy = d2s(HOY).slice(0, 7), r = []; let [y, mm] = LIA.desde.split('-').map(Number);
   for (let m = LIA.desde; m <= hoy; mm === 12 ? (y++, mm = 1) : mm++, m = y + '-' + String(mm).padStart(2, '0')) {
     const vend = ventasDelMes(m), fin = d2s(new Date(y, mm, 0));
-    r.push({m, nombre: MESES_N[mm - 1], fin, vend, com: Math.round(vend * LIA.comision), cerrado: m < hoy});
+    r.push({m, nombre: MESES_N[mm - 1], ini: m + '-01', fin, vend, com: Math.round(vend * LIA.comision), cerrado: m < hoy});
   }
   return r;
 }
 function movsLia() {
-  const ganados = liaMeses().filter(x => x.cerrado).flatMap(x => [
-    {fecha: x.fin, detalle: `Comisión de ${x.nombre}: 1 % de ${fmt(x.vend)} vendidos`, cargo: 0, pago: x.com},
-    {fecha: x.fin, detalle: `Bono por las redes de ${x.nombre}`, cargo: 0, pago: LIA.bono}]);
+  const ganados = liaMeses().flatMap(x => [
+    {fecha: x.ini, detalle: `Bono por las redes de ${x.nombre}`, cargo: 0, pago: LIA.bono},
+    {fecha: x.cerrado ? x.fin : d2s(HOY), detalle: x.cerrado ? `Comisión de ${x.nombre}: 1 % de ${fmt(x.vend)} vendidos` : `Comisión de ${x.nombre} hasta hoy: 1 % de ${fmt(x.vend)} vendidos (sigue sumando con cada venta)`, cargo: 0, pago: x.com}].filter(m => m.pago > 0));
   return [...(S.ctas.empleada || []), ...ganados].sort((a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : a.cargo - b.cargo);
 }
 function vLia() {
@@ -2202,7 +2203,7 @@ function vLia() {
   const sal = x => Math.abs(x) < 0.5 ? 'en cero' : x < 0 ? 'a favor ' + fmt(-x) : 'debe ' + fmt(x);
   return `<section class="card"><div class="spread"><h3>Cuenta de Lia</h3><span class="pill gray">Sólo la ves vos</span></div>
     <div class="grid3"><div><div class="label">${s < -0.5 ? 'Tiene a favor' : s > 0.5 ? 'Debe' : 'Está en cero'}</div><div class="big num">${fmt(Math.abs(s))}</div><div class="small muted">Para llevarse productos del local.</div></div>
-    ${ac ? `<div><div class="label">Lleva ganado en ${ac.nombre}</div><div class="big num">${fmt(ac.com + LIA.bono)}</div><div class="small muted">Comisión ${fmt(ac.com)} (1 % de ${fmt(ac.vend)} vendidos hasta hoy) + bono ${fmt(LIA.bono)}. Se le acredita al terminar el mes.</div></div>` : ''}</div></section>
+    ${ac ? `<div><div class="label">Ganó en ${ac.nombre} hasta hoy</div><div class="big num">${fmt(ac.com + LIA.bono)}</div><div class="small muted">Bono ${fmt(LIA.bono)} + comisión ${fmt(ac.com)} (1 % de ${fmt(ac.vend)} vendidos). Ya está sumado en el saldo; la comisión sigue creciendo con cada venta.</div></div>` : ''}</div></section>
   <section class="card"><h3>Se lleva algo</h3>
     <div class="fields"><div class="field"><label for="emp-art">Qué se lleva</label><select id="emp-art">${opcionesArts()}</select></div>
     <div class="field"><label for="emp-precio">Precio que le cobrás</label><input id="emp-precio" type="text" inputmode="decimal" autocomplete="off" data-monto></div>
@@ -2210,7 +2211,7 @@ function vLia() {
     <p class="small muted">Sale del stock y se descuenta de lo que tiene a favor. No cuenta como venta del local, así que no suma a su comisión.</p></section>
   <section class="card"><h3>Movimientos</h3>${filas.length ? `<div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Detalle</th><th class="num">Se llevó</th><th class="num">Ganó</th><th class="num">Saldo</th></tr></thead><tbody>
     ${filas.map(({m, s}) => `<tr><td>${fechaCorta(m.fecha)}</td><td>${esc(m.detalle)}</td><td class="num">${m.cargo ? fmt(m.cargo) : ''}</td><td class="num">${m.pago ? fmt(m.pago) : ''}</td><td class="num">${sal(s)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Sin movimientos.</p>'}
-    <p class="small muted">Lo único que le suma a favor es la comisión (1 % de todo lo que vende el local en el mes) y el bono de ${fmt(LIA.bono)} por las redes, desde diciembre 2026. Se calculan solos con las ventas: si se anula una venta, la comisión se corrige sola.</p></section>`;
+    <p class="small muted">Lo único que le suma a favor es la comisión (1 % de todo lo que vende el local en el mes) y el bono de ${fmt(LIA.bono)} por las redes, desde diciembre 2026. El bono entra el 1 de cada mes y la comisión va sumando con cada venta. Se calculan solos: si se anula una venta, la comisión se corrige sola.</p></section>`;
 }
 function opcionesArts() { return Object.values(S.arts).filter(a => a.stock > 0).sort((a, b) => a.nombre.localeCompare(b.nombre)).map(a => `<option value="${a.cod}">${esc(a.nombre + ' · ' + a.color + ' · ' + a.talle)}</option>`).join(''); }
 function vCuentas() {
