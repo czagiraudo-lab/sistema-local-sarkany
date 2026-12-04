@@ -2003,7 +2003,8 @@ async function compartirPromo(p) {
   bajarPromo(p); aviso('Este equipo no puede compartir directo: se bajaron las imágenes y el texto quedó copiado.');
 }
 function bajarPromo(p) { promoImgs.urls.forEach((u, i) => setTimeout(() => { const a = document.createElement('a'); a.href = u; a.download = `promo-${p.fecha}-${String(i + 1).padStart(2, '0')}.jpg`; document.body.appendChild(a); a.click(); a.remove(); }, i * 350)); }
-let promoPx = null; // precios que Analía está cambiando: {id, v: {cod: {ef, tar}}}
+let promoPx = null; // precios que Analía está cambiando: {id, v: {cod: {ef, tar}}, fuera: Set de pares que saca}
+const pxFuera = cod => !!(promoPx && promoPx.fuera && promoPx.fuera.has(cod));
 const fmtPx = n => Math.round(Number(n) || 0).toLocaleString('es-AR');
 function gananciaPromo(a, precio, medio, cuotas) {
   const c = a && costoAct(a); if (!(c > 0) || !(precio > 0)) return null;
@@ -2012,29 +2013,32 @@ function gananciaPromo(a, precio, medio, cuotas) {
 }
 function ganaHtml(x) { return x == null ? '<span class="muted">—</span>' : x < 0 ? `<span style="color:var(--bad)">pierde ${Math.max(1, Math.round(-x * 100))} %</span>` : `<span class="muted">gana ${Math.round(x * 100)} %</span>`; }
 function pxValor(it, k) { const d = promoPx && promoPx.v[it.cod]; return d && d[k] != null ? d[k] : fmtPx(it[k]); }
-function pxCambios(p) { return p.items.filter(it => { const d = promoPx && promoPx.v[it.cod]; return d && (Math.round(num(pxValor(it, 'ef'))) !== it.ef || Math.round(num(pxValor(it, 'tar'))) !== it.tar); }).length; }
+function pxCambios(p) { return p.items.filter(it => pxFuera(it.cod)).length + p.items.filter(it => { if (pxFuera(it.cod)) return false; const d = promoPx && promoPx.v[it.cod]; return d && (Math.round(num(pxValor(it, 'ef'))) !== it.ef || Math.round(num(pxValor(it, 'tar'))) !== it.tar); }).length; }
 function tablaPreciosPromo(p) {
   if (p.fecha < d2s(HOY)) return '';
-  if (!promoPx || promoPx.id !== p.id) promoPx = {id: p.id, v: {}};
+  if (!promoPx || promoPx.id !== p.id) promoPx = {id: p.id, v: {}, fuera: new Set()};
   const filas = p.items.map((it, i) => ({it, i, a: S.arts[it.cod]})).filter(x => x.a), n = pxCambios(p);
   return `<h3 style="margin-top:14px">Precios de cada par</h3>
-    <p class="small muted">Si querés, cambiá el precio de algún par. Al lado ves cuánto ganás o perdés sobre el costo actualizado, ya descontados IVA, Ingresos Brutos y la tarjeta. Podés dejar uno que pierde, por ejemplo para sacarte de encima un par de hace mucho.</p>
-    <div class="tablewrap"><table><thead><tr><th>Par</th><th class="num">Efectivo o transf.</th><th class="num">Tarjeta${p.cuotas > 1 ? ' (' + p.cuotas + ' cuotas)' : ''}</th><th class="num">Lista</th></tr></thead><tbody>
-    ${filas.map(({it, i, a}) => `<tr><td><b>${esc(a.nombre)}</b>${colorNombre(a) ? ' · ' + esc(colorNombre(a)) : ''} · talle ${esc(a.talle)}</td>
+    <p class="small muted">Si no estás segura de que un par esté (o de que quede uno solo), tocá «Sacar». Si querés, cambiá el precio de algún par. Al lado ves cuánto ganás o perdés sobre el costo actualizado, ya descontados IVA, Ingresos Brutos y la tarjeta. Podés dejar uno que pierde, por ejemplo para sacarte de encima un par de hace mucho.</p>
+    <div class="tablewrap"><table><thead><tr><th>Par</th><th class="num">Efectivo o transf.</th><th class="num">Tarjeta${p.cuotas > 1 ? ' (' + p.cuotas + ' cuotas)' : ''}</th><th class="num">Lista</th><th></th></tr></thead><tbody>
+    ${filas.map(({it, i, a}) => pxFuera(it.cod) ? `<tr class="muted"><td><s>${esc(a.nombre)}${colorNombre(a) ? ' · ' + esc(colorNombre(a)) : ''} · talle ${esc(a.talle)}</s><div class="small">Sale de la promo al guardar</div></td><td></td><td></td><td class="num"><s>${fmtP(it.lista)}</s></td>
+      <td><button type="button" class="btn small" data-px-fuera="${esc(it.cod)}">Volver a poner</button></td></tr>` : `<tr><td><b>${esc(a.nombre)}</b>${colorNombre(a) ? ' · ' + esc(colorNombre(a)) : ''} · talle ${esc(a.talle)}</td>
       <td class="num"><input type="text" inputmode="decimal" autocomplete="off" data-monto data-px="${esc(it.cod)}" data-px-k="ef" value="${esc(pxValor(it, 'ef'))}" aria-label="Precio en efectivo de ${esc(a.nombre)} talle ${esc(a.talle)}" style="width:110px;text-align:right"><div class="small" id="pxg-${i}-ef">${ganaHtml(gananciaPromo(a, num(pxValor(it, 'ef')), 'efectivo', 1))}</div></td>
       <td class="num"><input type="text" inputmode="decimal" autocomplete="off" data-monto data-px="${esc(it.cod)}" data-px-k="tar" value="${esc(pxValor(it, 'tar'))}" aria-label="Precio con tarjeta de ${esc(a.nombre)} talle ${esc(a.talle)}" style="width:110px;text-align:right"><div class="small" id="pxg-${i}-tar">${ganaHtml(gananciaPromo(a, num(pxValor(it, 'tar')), 'tarjeta', p.cuotas))}</div></td>
-      <td class="num">${fmtP(it.lista)}</td></tr>`).join('')}</tbody></table></div>
-    <div class="row" style="margin-top:8px"><button type="button" class="btn primary" id="px-guardar"${n ? '' : ' disabled'}>${n ? 'Guardar los precios (' + n + (n === 1 ? ' par cambiado)' : ' pares cambiados)') : 'Guardar los precios'}</button><button type="button" class="btn" id="px-calc">Volver a los calculados (${p.margen} %)</button></div>`;
+      <td class="num">${fmtP(it.lista)}</td><td><button type="button" class="btn small" data-px-fuera="${esc(it.cod)}" aria-label="Sacar ${esc(a.nombre)} talle ${esc(a.talle)} de la promo">Sacar</button></td></tr>`).join('')}</tbody></table></div>
+    <div class="row" style="margin-top:8px"><button type="button" class="btn primary" id="px-guardar"${n ? '' : ' disabled'}>${n ? 'Guardar los cambios (' + n + (n === 1 ? ' par)' : ' pares)') : 'Guardar los cambios'}</button><button type="button" class="btn" id="px-calc">Volver a los calculados (${p.margen} %)</button></div>`;
 }
 async function guardarPreciosPromo(p, b) {
-  const items = p.items.map(it => ({...it, ef: Math.round(num(pxValor(it, 'ef'))), tar: Math.round(num(pxValor(it, 'tar')))}));
+  const items = p.items.filter(it => !pxFuera(it.cod)).map(it => ({...it, ef: Math.round(num(pxValor(it, 'ef'))), tar: Math.round(num(pxValor(it, 'tar')))}));
+  if (!items.length) { aviso('Tiene que quedar al menos un par. Si no querés hacer la promo, avisale a Pablo.', true); return; }
+  const sacados = p.items.length - items.length;
   const mal = items.find(it => !(it.ef > 0) || !(it.tar > 0));
   if (mal) { const a = S.arts[mal.cod]; aviso(`Revisá el precio de ${a ? a.nombre + ' talle ' + a.talle : mal.cod}: está vacío o mal escrito.`, true); return; }
   const pierden = items.filter(it => { const a = S.arts[it.cod]; return a && (gananciaPromo(a, it.ef, 'efectivo', 1) < 0 || gananciaPromo(a, it.tar, 'tarjeta', p.cuotas) < 0); }).length;
   b.disabled = true;
   try { await grabar(db.from('promos').update({items}).eq('id', p.id)); } catch (e) { b.disabled = false; return; }
   p.items = items; promoPx = null; promoImgs = null; render();
-  aviso('Precios guardados. Rehaciendo las imágenes…' + (pierden ? ` Ojo: ${pierden === 1 ? 'un par queda' : pierden + ' pares quedan'} por debajo del costo.` : ''));
+  aviso((sacados ? (sacados === 1 ? 'Se sacó 1 par. ' : `Se sacaron ${sacados} pares. `) : '') + 'Cambios guardados. Rehaciendo las imágenes…' + (pierden ? ` Ojo: ${pierden === 1 ? 'un par queda' : pierden + ' pares quedan'} por debajo del costo.` : ''));
 }
 document.addEventListener('input', ev => {
   const t = ev.target; if (!t || !t.dataset || !t.dataset.px || !promoPx) return;
@@ -2044,9 +2048,11 @@ document.addEventListener('input', ev => {
   const a = S.arts[t.dataset.px], g = document.getElementById(`pxg-${i}-${k}`);
   if (g) g.innerHTML = ganaHtml(gananciaPromo(a, num(t.value), k === 'ef' ? 'efectivo' : 'tarjeta', k === 'ef' ? 1 : p.cuotas));
   const b = $('#px-guardar'), n = pxCambios(p);
-  if (b) { b.disabled = !n; b.textContent = n ? 'Guardar los precios (' + n + (n === 1 ? ' par cambiado)' : ' pares cambiados)') : 'Guardar los precios'; }
+  if (b) { b.disabled = !n; b.textContent = n ? 'Guardar los cambios (' + n + (n === 1 ? ' par)' : ' pares)') : 'Guardar los cambios'; }
 });
 document.addEventListener('click', ev => {
+  const f = ev.target.closest && ev.target.closest('[data-px-fuera]');
+  if (f && promoPx) { const c = f.dataset.pxFuera; promoPx.fuera = promoPx.fuera || new Set(); promoPx.fuera.has(c) ? promoPx.fuera.delete(c) : promoPx.fuera.add(c); render(); return; }
   const b = ev.target.closest && ev.target.closest('#px-guardar,#px-calc'); if (!b || !promoPx) return;
   const p = (S.promos || []).find(x => x.id === promoPx.id); if (!p) return;
   if (b.id === 'px-guardar') { guardarPreciosPromo(p, b); return; }
