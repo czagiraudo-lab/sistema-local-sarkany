@@ -417,6 +417,7 @@ async function cargar() {
   x.skCta = skcta.map(m => ({tipo: m.tipo, nro: m.nro, fecha: m.fecha, debe: nn(m.debe), haber: nn(m.haber), saldo: nn(m.saldo), resumen: m.resumen}));
   const cfg = Object.fromEntries(config.map(c => [c.clave, c.valor]));
   x.empleadaCosto = Number(cfg.empleadaCosto || 0);
+  x.backup = cfg.ultimo_backup || null;
   const bi = info[0] || {};
   BANCO = {banco: bi.banco || '', cuenta: bi.cuenta || '', desde: bi.desde || d2s(HOY), hasta: bi.hasta || d2s(HOY), movs: movs.map(m => ({id: m.id, cta: m.cuenta || 'CC', f: m.fecha, d: m.descr, o: m.original, m: nn(m.monto), c: m.cat, s: m.saldo == null ? NaN : nn(m.saldo), ref: m.ref || ''})).sort((a, b) => a.f < b.f ? -1 : a.f > b.f ? 1 : 0)};
   movs.forEach(m => { if (m.clasif) x.banco[m.id] = m.clasif; });
@@ -524,7 +525,20 @@ if (APP_RESUMEN) {
   setInterval(() => { if (!document.hidden && S && PERFIL) recargar(); }, 5 * 60 * 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S && PERFIL && Date.now() - ultimaCarga > 60 * 1000) recargar(); });
 }
-function vInicio() {
+function infoBackup() {
+  const b = ROL === 'analia' && S.backup; if (!b || !b.fecha) return null;
+  const f = new Date(b.fecha); return {b, f, dias: Math.floor((Date.now() - f.getTime()) / 864e5), cuando: f.toLocaleDateString('es-AR', {day: 'numeric', month: 'numeric'}) + ' a las ' + f.toLocaleTimeString('es-AR', {hour: '2-digit', minute: '2-digit'})};
+}
+function avisoBackup() {
+  const x = infoBackup(); if (!x || (x.b.ok && x.dias <= 4)) return '';
+  return `<section class="card" style="border:2px solid #c77d0a"><h3>Backup del sistema</h3><p>${x.b.ok ? `El último backup es del ${esc(x.cuando)}: hace ${x.dias} días que no se hace.` : `El backup del ${esc(x.cuando)} falló.`} Avisale a Pablo.</p></section>`;
+}
+function lineaBackup() {
+  const x = infoBackup(); if (!x || !x.b.ok || x.dias > 4) return '';
+  return `<p class="small muted" style="text-align:center;margin-top:14px">Último backup del sistema: ${esc(x.cuando)} · ${esc(String(x.b.mb))} MB, guardado en el servidor de Pablo.</p>`;
+}
+function vInicio() { return avisoBackup() + vInicio0() + lineaBackup(); }
+function vInicio0() {
   const ventasHoy = S.ventas.filter(v => v.fecha === d2s(HOY) && esVentaReal(v));
   const totHoy = ventasHoy.reduce((s, v) => s + totalVenta(v), 0);
   const prev = [];
