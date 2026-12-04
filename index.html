@@ -440,6 +440,10 @@ function textoError(e) {
   if (m.includes('NO_SE_BORRA') || m.includes('NO_SE_MODIFICA')) return 'Las ventas no se borran ni se cambian: se anulan desde Caja.';
   if (m.includes('FALTA_MOTIVO')) return 'Cobraste menos que el precio: escribí el motivo del descuento.';
   if (m.includes('FALTA_CLIENTE')) return 'Falta el nombre del cliente.';
+  if (m.includes('CAMBIO_A_CUENTA')) return 'En el cambio le queda saldo a favor: tiene que ir a cuenta del cliente.';
+  if (m.includes('PRECIO_DEVUELTO')) return 'Poné cuánto había pagado lo que devuelve.';
+  if (m.includes('CAMBIO_MAL')) return 'Un cambio no puede ser un retiro de Analía o de Lia.';
+  if (m.includes('NO_EXISTE:')) return 'No se encontró ese artículo.';
   if (m.includes('FALTA_DETALLE')) return 'Falta el detalle.';
   if (m.includes('RESERVADO')) return 'Ese par está reservado para otro cliente.';
   if (m.includes('YA_CERRADA')) return 'Esa reserva ya estaba cerrada.';
@@ -609,7 +613,7 @@ function formReserva() {
 function cuentaInfo() {
   const cli = pago.cliente.trim(); if (!cli) return '';
   const af = aFavor(cli), total = carrito.reduce((s, c) => s + Number(c.precio || 0), 0);
-  return `<div class="note">${af ? `${esc(cli)} tiene <b>${fmt(af)}</b> a favor (seña o entrega). ` : ''}Se le cargan ${fmt(total)} en su cuenta${af ? `: le queda por pagar <b>${fmt(Math.max(0, total - af))}</b>` : ''}.</div>
+  return `<div class="note">${af ? `${esc(cli)} tiene <b>${fmt(af)}</b> a favor (seña, entrega o cambio). ` : ''}Se le cargan ${fmt(total)} en su cuenta${af ? `: le queda por pagar <b>${fmt(Math.max(0, total - af))}</b>` : ''}.</div>
     <div class="fields"><div class="field"><label for="paga-ahora">Paga ahora</label><input id="paga-ahora" type="text" inputmode="decimal" autocomplete="off" data-monto value="${esc(pago.pagaAhora)}" placeholder="Si no paga nada, vacío"></div>
     <div class="field"><span class="label">Con qué</span>${segP('pagaMedio', MEDIOS_SENA)}</div></div>`;
 }
@@ -670,9 +674,11 @@ function renderCarrito() {
   if (ultimo) {
     box.innerHTML = ultimo; return;
   }
-  if (!carrito.length) { box.innerHTML = '<h3>Venta</h3><p class="empty">Elegí un talle para agregar el artículo a la venta.</p>'; return; }
-  const total = carrito.reduce((s, c) => s + Number(c.precio || 0), 0);
+  if (!carrito.length && !pago.cambio) { box.innerHTML = cabVenta() + '<p class="empty">Elegí un talle para agregar el artículo a la venta.</p>'; return; }
+  const total = carrito.reduce((s, c) => s + (c.dev ? -1 : 1) * Number(c.precio || 0), 0);
+  if (pago.cambio && total < -0.5) pago.medio = 'cuenta';
   const lineas = carrito.map((c, i) => {
+    if (c.dev) return '';
     const a = S.arts[c.cod], vieja = !esTemp(a), piso = pisoPrecio(a, pago.medio, pago.comp, pago.cuotas);
     const aviso = piso && Number(c.precio) > 0 && Number(c.precio) < piso ? `<div class="small" style="color:var(--bad)">Así se pierde plata: ${pago.medio === 'tarjeta' && pago.cuotas > 1 ? 'en ' + pago.cuotas + ' cuotas' : 'con este medio de pago'} no bajes de ${fmt(piso)}</div>` : vieja ? `<div class="small muted">Mínimo ${fmt(piso)}</div>` : a.precio ? `<div class="small muted">Precio ${fmt(a.precio)}${a.ef ? ' · Efectivo ' + fmt(a.ef) : ''}</div>` : '<div class="small muted">Sin precio en la lista</div>';
     return `<div class="line"><div><b>${esc(a.nombre)}</b> · ${esc(a.color)} · talle ${esc(a.talle)}<div class="cod">${a.cod}</div></div>
@@ -683,24 +689,24 @@ function renderCarrito() {
   const listo = ventaLista(), hayDesc = carrito.some(enDescuento);
   if (pago.reservar) { box.innerHTML = `<h3>Reserva</h3>${lineas}` + formReserva(); return; }
   const resv = carrito.find(c => c.reserva);
-  box.innerHTML = `<h3>Venta</h3>${resv ? `<div class="note">Reservado para <b>${esc(resv.cliente)}</b>: la reserva se cierra sola al confirmar.</div>` : ''}${lineas}
-    <div class="field"><span class="label">Cómo paga</span>${seg('medio', [['tarjeta', 'Tarjeta'], ['transferencia', 'Transferencia'], ['efectivo', 'Efectivo'], ['mp', 'Mercado Pago'], ['cuenta', 'A cuenta']])}</div>
+  box.innerHTML = `${cabVenta()}${pago.cambio ? cambioBox(total) : ''}${pago.cambio && carrito.some(c => !c.dev) ? '<h3 style="margin-top:10px">Lo que se lleva</h3>' : ''}${resv ? `<div class="note">Reservado para <b>${esc(resv.cliente)}</b>: la reserva se cierra sola al confirmar.</div>` : ''}${lineas}
+    ${pago.cambio && total < 0.5 ? '' : `<div class="field"><span class="label">${pago.cambio ? 'Cómo paga la diferencia' : 'Cómo paga'}</span>${seg('medio', [['tarjeta', 'Tarjeta'], ['transferencia', 'Transferencia'], ['efectivo', 'Efectivo'], ['mp', 'Mercado Pago'], ['cuenta', 'A cuenta']])}</div>`}
     ${pago.medio === 'tarjeta' ? `<div class="field"><span class="label">Tarjeta</span>${seg('tarjeta', [['Visa', 'Visa'], ['Master', 'Master'], ['Naranja', 'Naranja'], ['Naranja Z', 'Naranja Z'], ['Otra', 'Otra']])}</div>
     ${pago.tarjeta === 'Naranja Z' ? '' : `<div class="field"><span class="label">Cuotas</span>${seg('cuotas', [[1, '1 pago'], [3, '3'], [6, '6'], [9, '9'], [12, '12'], [18, '18']])}</div>`}
     <div class="field" style="max-width:260px"><label for="cupon">N° de cupón</label><input id="cupon" type="text" autocomplete="off" value="${esc(pago.cupon)}" placeholder="Por ejemplo 175/1823"></div>` : ''}
-    ${pago.medio === 'cuenta' ? `<div class="field"><label for="cliente">Cliente</label><input id="cliente" type="text" list="clientes-lista" value="${esc(pago.cliente)}" placeholder="Nombre y apellido"><datalist id="clientes-lista">${Object.keys(S.ctas.clientes).map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>${cuentaInfo()}` : ''}
+    ${pago.medio === 'cuenta' && !pago.cambio ? `<div class="field"><label for="cliente">Cliente</label><input id="cliente" type="text" list="clientes-lista" value="${esc(pago.cliente)}" placeholder="Nombre y apellido"><datalist id="clientes-lista">${Object.keys(S.ctas.clientes).map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>${cuentaInfo()}` : ''}
     <div class="field"><span class="label">Día de la venta</span>${seg('dia', [['hoy', 'Hoy'], ['ayer', 'Ayer']])}</div>
     <div class="field"><span class="label">Comprobante</span>${seg('comp', [['B', 'Factura B'], ['A', 'Factura A'], ['I', 'Movimiento interno']])}</div>
     ${pago.comp === 'A' ? `<div class="field"><label for="cuit">CUIT del cliente</label><input id="cuit" type="text" inputmode="numeric" value="${esc(pago.cuit)}" placeholder="11 números"></div>` : ''}
     ${pago.comp === 'I' ? '<p class="small muted">El movimiento interno descuenta el stock y suma en los números del local, pero no pasa por ARCA.</p>' : '<p class="small muted">Por ahora la factura se sigue haciendo como siempre. Cuando conectemos ARCA, va a salir desde acá.</p>'}
     ${hayDesc ? `<div class="field"><label for="motivo">Motivo del descuento</label><input id="motivo" type="text" autocomplete="off" value="${esc(pago.motivo)}" placeholder="Por ejemplo: cliente frecuente, tiene una falla"><span class="small muted">${ROL === 'analia' ? 'Queda anotado en Caja.' : 'Analía lo ve en Caja.'}</span></div>` : ''}
-    <div class="spread"><div><div class="label">Total</div><div class="big num">${fmt(total)}</div></div>
-    <div class="row"><button type="button" class="btn" id="cancelar-venta">Cancelar</button>${carrito.some(c => c.reserva) ? '' : '<button type="button" class="btn" id="reservar">Reservar</button>'}<button type="button" class="btn primary" id="confirmar" ${listo ? '' : 'disabled'}>Confirmar venta</button></div></div>`;
+    <div class="spread"><div>${pago.cambio ? (total < -0.5 ? `<div class="label">Le queda a favor</div><div class="big num">${fmt(-total)}</div>` : `<div class="label">Paga la diferencia</div><div class="big num">${fmt(total)}</div>`) : `<div class="label">Total</div><div class="big num">${fmt(total)}</div>`}</div>
+    <div class="row"><button type="button" class="btn" id="cancelar-venta">Cancelar</button>${carrito.some(c => c.reserva) || pago.cambio ? '' : '<button type="button" class="btn" id="reservar">Reservar</button>'}<button type="button" class="btn primary" id="confirmar" ${listo ? '' : 'disabled'}>${pago.cambio ? 'Confirmar cambio' : 'Confirmar venta'}</button></div></div>`;
 }
 // Descuento: se cobra menos que la lista (o que el precio de efectivo, si paga en efectivo).
 const refPrecio = (a, medio) => (medio === 'efectivo' || medio === 'transferencia') && a.ef > 0 ? a.ef : a.precio;
-const enDescuento = c => { const a = S.arts[c.cod], r = a ? refPrecio(a, pago.medio) : 0; return r > 0 && Number(c.precio) > 0 && Number(c.precio) < r - 0.5; };
-function ventaLista() { return carrito.every(c => Number(c.precio) > 0) && (pago.comp !== 'A' || pago.cuit.trim().length >= 11) && (pago.medio !== 'cuenta' || pago.cliente.trim()) && (!carrito.some(enDescuento) || pago.motivo.trim().length >= 3); }
+const enDescuento = c => { if (c.dev) return false; const a = S.arts[c.cod], r = a ? refPrecio(a, pago.medio) : 0; return r > 0 && Number(c.precio) > 0 && Number(c.precio) < r - 0.5; };
+function ventaLista() { if (pago.cambio && (!carrito.some(c => c.dev) || !pago.cliente.trim())) return false; return carrito.every(c => Number(c.precio) > 0) && (pago.comp !== 'A' || pago.cuit.trim().length >= 11) && (pago.medio !== 'cuenta' || pago.cliente.trim()) && (!carrito.some(enDescuento) || pago.motivo.trim().length >= 3); }
 function descuentosDe(v) {
   if (v.medio === 'analia' || v.medio === 'empleada') return [];
   return v.items.filter(i => i.lista != null).map(i => { const r = (v.medio === 'efectivo' || v.medio === 'transferencia') && i.ef > 0 ? i.ef : i.lista; return {i, r, d: r - i.precio}; }).filter(x => x.r > 0 && x.d >= 1);
@@ -717,12 +723,12 @@ function vDescuentos() {
 }
 let vendiendo = false;
 async function confirmarVenta() {
-  if (vendiendo) return; vendiendo = true;
-  const items = carrito.map(c => ({cod: c.cod, cant: 1, precio: Math.round(Number(c.precio)), lista: S.arts[c.cod].precio, ef: S.arts[c.cod].ef}));
+  if (vendiendo) return; if (esLia(pago.cliente) && (pago.medio === 'cuenta' || pago.cambio)) { aviso('Lo que se lleva Lia lo anota Analía en Cuentas › Lia, con el precio que decida.', true); return; } vendiendo = true;
+  const items = carrito.map(c => ({cod: c.cod, cant: c.dev ? -1 : 1, precio: Math.round(Number(c.precio)), lista: S.arts[c.cod].precio, ef: S.arts[c.cod].ef}));
   const comp = pago.comp, ahora = new Date();
   const v = {id: (crypto.randomUUID ? crypto.randomUUID() : 'v' + Date.now()), fecha: pago.dia === 'ayer' ? d2s(addDays(HOY, -1)) : d2s(HOY), hora: pago.dia === 'ayer' ? '—' : String(ahora.getHours()).padStart(2, '0') + ':' + String(ahora.getMinutes()).padStart(2, '0'), items, medio: pago.medio, cuotas: pago.medio === 'tarjeta' ? Number(pago.cuotas) : 1, comp, vendio: PERFIL.nombre};
   if (pago.medio === 'tarjeta') { v.tarjeta = pago.tarjeta; if (pago.cupon.trim()) v.cupon = pago.cupon.trim(); if (pago.tarjeta === 'Naranja Z') v.cuotas = 1; }
-  if (pago.medio === 'cuenta') v.cliente = pago.cliente.trim();
+  if (pago.medio === 'cuenta' || pago.cambio) v.cliente = pago.cliente.trim();
   { const rc = carrito.find(c => c.reserva); if (rc && !v.cliente) v.cliente = rc.cliente; }
   const conReserva = carrito.some(c => c.reserva), pagaAhora = pago.medio === 'cuenta' ? num(pago.pagaAhora) : NaN, pagaMedio = pago.pagaMedio;
   if (comp === 'A') v.cuit = pago.cuit.trim();
@@ -731,10 +737,10 @@ async function confirmarVenta() {
   let fila;
   try { fila = await grabar(db.from('ventas').insert(v).select('nro').single()); } catch (e) { vendiendo = false; return; }
   v.nro = fila.nro; v.en = new Date().toISOString();
-  items.forEach(i => S.arts[i.cod].stock--);
+  items.forEach(i => { S.arts[i.cod].stock -= i.cant; });
   S.ventas.push(v);
   if (v.cliente && v.medio === 'cuenta') {
-    const m = {fecha: v.fecha, detalle: 'Compra ' + v.nro, cargo: totalVenta(v), pago: 0};
+    const tv = totalVenta(v), esCambio = v.items.some(i => i.cant < 0), m = tv < 0 ? {fecha: v.fecha, detalle: 'Cambio ' + v.nro + ': queda a favor', cargo: 0, pago: -tv} : {fecha: v.fecha, detalle: (esCambio ? 'Cambio ' : 'Compra ') + v.nro, cargo: tv, pago: 0};
     (S.ctas.clientes[v.cliente] = S.ctas.clientes[v.cliente] || []).push(m);
     try { const r = await grabar(db.from('cuentas').insert({tipo: 'cliente', cliente: v.cliente, ...m}).select('id').single()); m.id = r.id; } catch (e) {}
   }
@@ -748,6 +754,7 @@ async function confirmarVenta() {
     extra = `<div class="note">${dd >= 0.95 ? `Esta venta pagó <b>${dd.toFixed(1).replace('.', ',')} días</b> más del local.` : dd > 0 ? `Esta venta pagó <b>${Math.round(dd * 24)} horas</b> más del local.` : 'Esta venta no llegó a cubrir su costo.'}${faltaParaResultado().length ? '' : ` Ahora el local está pagado hasta el <b>${fechaLarga(e.pagadoHasta)}</b>.`}</div>`;
   }
   ultimo = `<h3>Venta registrada</h3><p>${esc(v.nro)}${v.fecha !== d2s(HOY) ? ' · del ' + fechaCorta(v.fecha) : ''}</p><p class="num">${fmt(totalVenta(v))} · ${MEDIOS[v.medio]}${v.medio === 'tarjeta' ? ' en ' + v.cuotas + (v.cuotas === 1 ? ' pago' : ' cuotas') : ''}</p>${fac}${extra}<p class="small muted">Si te equivocaste, ${ROL === 'analia' ? 'la podés anular desde Caja' : 'avisale a Analía para que la anule'}.</p><div><button type="button" class="btn primary" id="otra">Hacer otra venta</button></div>`;
+  if (v.items.some(i => i.cant < 0)) { ultimoCambio = v; ultimo = cambioHecho(v, fac); }
   carrito = []; pago = {medio: 'tarjeta', tarjeta: 'Visa', cuotas: 6, cupon: '', comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: '', reservar: false, resCliente: '', sena: '', senaMedio: 'efectivo', pagaAhora: '', pagaMedio: 'efectivo'};
   renderCarrito(); renderResultados();
 }
@@ -773,7 +780,7 @@ function renglonesCaja(f) {
   const r = [];
   for (const v of S.ventas) if (v.fecha === f && v.medio !== 'analia' && v.medio !== 'empleada') {
     const ds = descuentosDe(v), ref = ds.reduce((s, x) => s + x.r, 0), dto = ds.reduce((s, x) => s + x.d, 0);
-    const nota = [v.nro, v.vendio, v.hora && v.hora !== '—' ? v.hora : ''].filter(Boolean).join(' · ') + (v.medio === 'cuenta' ? ' · se le cargaron ' + fmt(totalVenta(v)) + ' en su cuenta' : '') + (v.motivo ? ' · ' + v.motivo : '');
+    const nota = [v.nro, v.vendio, v.hora && v.hora !== '—' ? v.hora : ''].filter(Boolean).join(' · ') + (v.items.some(i => i.cant < 0) ? ' · cambio' : '') + (v.medio === 'cuenta' ? (totalVenta(v) < 0 ? ' · le quedaron ' + fmt(-totalVenta(v)) + ' a favor en su cuenta' : ' · se le cargaron ' + fmt(totalVenta(v)) + ' en su cuenta') : '') + (v.motivo ? ' · ' + v.motivo : '');
     r.push({en: v.en || '', venta: v, forma: formaPago(v), art: v.items.map(artPlanilla).join(' / '), ent: v.medio === 'cuenta' ? 0 : Math.max(0, totalVenta(v)), sal: Math.max(0, -totalVenta(v)), promo: ref > 0 && dto >= 1 ? Math.round(dto / ref * 100) : 0, nota});
   }
   for (const m of (S.movsCaja || [])) if (m.fecha === f) {
@@ -2100,6 +2107,111 @@ async function cargarFotoModelo(file) {
 }
 document.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('[data-foto-cargar]'); if (!b) return; fotoClave = b.dataset.fotoCargar; const i = $('#foto-modelo'); i.value = ''; i.click(); });
 document.addEventListener('change', ev => { if (ev.target && ev.target.id === 'foto-modelo' && ev.target.files[0]) cargarFotoModelo(ev.target.files[0]); });
+let ultimoCambio = null;
+const esLia = n => /^l[ií]a$/i.test(String(n || '').trim());
+const descArt = a => a ? a.nombre + ' · ' + (colorNombre(a) || a.color) + ' · talle ' + a.talle : '';
+function cabVenta() {
+  return pago.cambio ? `<div class="spread"><h3>Cambio</h3><button type="button" class="btn small" id="cambio-off">No es un cambio</button></div>`
+    : `<div class="spread"><h3>Venta</h3>${pago.reservar ? '' : '<button type="button" class="btn small" id="cambio-on">Hacer un cambio</button>'}</div>`;
+}
+// Lo que pagó por lo que devuelve: la última venta de ese artículo (a ese cliente, si la hay); si no, el precio de lista.
+function pagadoPor(cod, cli) {
+  const c = String(cli || '').trim().toLowerCase(); let otra = null;
+  for (let k = S.ventas.length - 1; k >= 0; k--) { const v = S.ventas[k]; if (v.medio === 'analia' || v.medio === 'empleada') continue; const it = v.items.find(i => i.cod === cod && i.cant > 0); if (!it) continue; if (c && String(v.cliente || '').trim().toLowerCase() === c) return {precio: it.precio, v}; if (!otra) otra = {precio: it.precio, v}; }
+  return otra || {precio: (S.arts[cod] || {}).precio || '', v: null};
+}
+function cambioBox(total) {
+  const devs = carrito.map((c, i) => ({c, i})).filter(x => x.c.dev), dev = devs.reduce((s, x) => s + Number(x.c.precio || 0), 0), lleva = dev + total;
+  const opts = Object.values(S.arts).filter(a => a.nombre).sort((a, b) => a.nombre.localeCompare(b.nombre) || String(a.talle).localeCompare(String(b.talle), 'es', {numeric: true})).map(a => `<option value="${esc(descArt(a) + ' · ' + a.cod)}">`).join('');
+  return `<div class="field"><label for="cliente">Cliente</label><input id="cliente" type="text" list="clientes-lista" value="${esc(pago.cliente)}" placeholder="Nombre y apellido" autocomplete="off"><datalist id="clientes-lista">${Object.keys(S.ctas.clientes).map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
+    <h3 style="margin-top:10px">Lo que devuelve</h3>
+    ${devs.map(({c, i}) => { const a = S.arts[c.cod]; return `<div class="line"><div><b>${esc(a.nombre)}</b> · ${esc(colorNombre(a) || a.color)} · talle ${esc(a.talle)}<div class="cod">${a.cod}${c.de ? ' · de la ' + esc(c.de) : ''}</div></div>
+      <div class="field"><label for="precio-${i}" class="small">Lo que pagó</label><input id="precio-${i}" type="text" inputmode="decimal" autocomplete="off" data-monto data-precio="${i}" value="${c.precio === '' || c.precio == null ? '' : fmtIn(c.precio)}"></div>
+      <button type="button" class="btn small" data-quitar="${i}" aria-label="Quitar">Quitar</button></div>`; }).join('')}
+    <div class="row" style="align-items:end"><div class="field" style="flex:1;min-width:240px;margin:0"><label for="dev-q" class="small">${devs.length ? 'Devuelve algo más' : 'Buscá lo que devuelve'}</label><input id="dev-q" type="text" list="dev-lista" autocomplete="off" placeholder="Modelo, color o código"><datalist id="dev-lista">${opts}</datalist></div><button type="button" class="btn" id="dev-agregar">Agregar</button></div>
+    <p class="small muted">«Lo que pagó» sale de la última venta de ese par${pago.cliente.trim() ? ' a este cliente' : ''}; si no aparece, es el precio de lista. Corregilo si pagó otra cosa. Lo que devuelve vuelve solo al stock. Lo que se lleva, buscalo arriba como en cualquier venta.</p>
+    ${devs.length ? `<div class="note">Devuelve ${fmt(dev)}${lleva > 0.5 ? ` · se lleva ${fmt(lleva)}` : ''}. ${total > 0.5 ? `Paga la diferencia: <b>${fmt(total)}</b>.` : total < -0.5 ? `Le quedan <b>${fmt(-total)}</b> a favor en su cuenta: al confirmar, imprimí el vale.` : 'Queda justo: no paga nada.'}</div>` : ''}`;
+}
+function agregarDevuelto() {
+  const i = $('#dev-q'), t = i ? i.value.trim() : ''; if (!t) return;
+  const cod = t.includes(' · ') ? t.slice(t.lastIndexOf(' · ') + 3).trim() : t;
+  const a = S.arts[cod] || Object.values(S.arts).find(x => x.cod.toLowerCase() === t.toLowerCase());
+  if (!a) { aviso('Elegí el artículo de la lista.', true); return; }
+  const p = pagadoPor(a.cod, pago.cliente);
+  carrito.push({cod: a.cod, precio: p.precio, dev: true, de: p.v ? p.v.nro + ' del ' + fechaCorta(p.v.fecha) : ''});
+  renderCarrito(); setTimeout(() => { const j = $('#dev-q'); if (j) j.focus(); }, 0);
+}
+function cambioHecho(v, fac) {
+  const tv = totalVenta(v), dev = v.items.filter(i => i.cant < 0).reduce((s, i) => s + i.precio, 0), lleva = dev + tv;
+  return `<h3>Cambio registrado</h3><p>${esc(v.nro)} · ${esc(v.cliente)}</p><p>Devolvió ${fmt(dev)}${lleva > 0.5 ? ` · se llevó ${fmt(lleva)}` : ''}</p>
+    ${tv > 0.5 ? `<p class="num">Pagó la diferencia: ${fmt(tv)} · ${MEDIOS[v.medio]}${v.medio === 'tarjeta' ? ' en ' + v.cuotas + (v.cuotas === 1 ? ' pago' : ' cuotas') : ''}</p>${fac}` : tv < -0.5 ? `<div class="note">Le quedaron <b>${fmt(-tv)}</b> a favor en su cuenta. Lo usa cuando quiera: vendéle «A cuenta» a su nombre.</div>` : '<p>Quedó justo: no pagó nada.</p>'}
+    <div class="row">${tv < -0.5 ? `<button type="button" class="btn primary" data-vale="${esc(v.cliente)}">Imprimir vale</button>` : ''}<button type="button" class="btn${tv < -0.5 ? '' : ' primary'}" id="otra">Hacer otra venta</button></div>`;
+}
+function imprimirVale(cli) {
+  const ms = S.ctas.clientes[cli] || [], fav = -saldo(ms); if (!(fav > 0.5)) { aviso('No tiene saldo a favor.', true); return; }
+  const v = [...S.ventas].reverse().find(x => x.cliente === cli && x.items.some(i => i.cant < 0));
+  const fila = (i, txt) => { const a = S.arts[i.cod]; return `<tr><td>${txt}</td><td>${esc(descArt(a) || i.cod)}</td><td style="text-align:right">${fmtP(i.precio)}</td></tr>`; };
+  const w = window.open('', '_blank', 'width=480,height=640'); if (!w) { aviso('El navegador no dejó abrir la ventana del vale.', true); return; }
+  w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Vale ${esc(cli)}</title><style>
+    body{font-family:Helvetica,Arial,sans-serif;max-width:380px;margin:24px auto;color:#111}h1{font-size:18px;letter-spacing:3px;text-align:center;margin:0 0 4px}
+    .sub{text-align:center;font-size:13px;color:#555;margin-bottom:18px}.monto{font-size:34px;font-weight:800;text-align:center;margin:14px 0}
+    table{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}td{padding:4px 2px;border-bottom:1px solid #ddd;vertical-align:top}
+    .pie{font-size:12px;color:#555;margin-top:18px;text-align:center}.firma{margin-top:46px;border-top:1px solid #111;text-align:center;font-size:12px;padding-top:4px}
+    @media print{button{display:none}}</style></head><body>
+    <h1>SARKANY VILLA MARÍA</h1><div class="sub">Vale por cambio · nota de crédito interna${v ? ' · ' + esc(v.nro) : ''}</div>
+    <div>Cliente: <b>${esc(cli)}</b></div><div>Fecha: ${fechaLarga(HOY)}</div>
+    <div class="monto">${fmtP(fav)}</div><div style="text-align:center">a favor para compras en el local</div>
+    ${v ? `<table>${v.items.filter(i => i.cant < 0).map(i => fila(i, 'Devolvió')).join('')}${v.items.filter(i => i.cant > 0).map(i => fila(i, 'Se llevó')).join('')}</table>` : ''}
+    <div class="firma">Firma y aclaración</div><div class="pie">Presentá este vale o decí tu nombre al comprar: el saldo queda anotado en el sistema del local.</div>
+    <p style="text-align:center"><button onclick="print()">Imprimir</button></p></body></html>`);
+  w.document.close(); setTimeout(() => { try { w.print(); } catch (e) {} }, 300);
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('#cambio-on,#cambio-off,#dev-agregar,[data-vale]'); if (!b) return;
+  if (b.id === 'cambio-on') { pago.cambio = true; pago.reservar = false; renderCarrito(); setTimeout(() => { const i = $('#cliente'); if (i) i.focus(); }, 0); return; }
+  if (b.id === 'cambio-off') { carrito = carrito.filter(c => !c.dev); pago.cambio = false; if (pago.medio === 'cuenta') pago.medio = 'tarjeta'; renderCarrito(); renderResultados(); return; }
+  if (b.id === 'dev-agregar') { agregarDevuelto(); return; }
+  if (b.dataset.vale) imprimirVale(b.dataset.vale);
+});
+document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target && ev.target.id === 'dev-q') { ev.preventDefault(); agregarDevuelto(); } });
+document.addEventListener('change', ev => { if (ev.target && ev.target.id === 'dev-q' && ev.target.value.includes(' · ')) agregarDevuelto(); });
+
+// ---- Cuenta de Lia (Analía, 4/12/2026): lo único que le suma a favor es la comisión (1 % de todo lo que vende el local en el mes)
+//      y el bono de $ 100.000 por las redes, desde diciembre 2026, y los cobra llevándose productos al precio que decide Analía.
+//      Se calculan solos con las ventas (no se graban): si se anula una venta, la comisión se corrige sola. Se acreditan al terminar el mes.
+const LIA = {desde: '2026-12', comision: 0.01, bono: 100000};
+const MESES_N = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+function ventasDelMes(m) { return S.ventas.filter(v => v.fecha.startsWith(m) && v.medio !== 'analia' && v.medio !== 'empleada').reduce((s, v) => s + totalVenta(v), 0); }
+function liaMeses() {
+  const hoy = d2s(HOY).slice(0, 7), r = []; let [y, mm] = LIA.desde.split('-').map(Number);
+  for (let m = LIA.desde; m <= hoy; mm === 12 ? (y++, mm = 1) : mm++, m = y + '-' + String(mm).padStart(2, '0')) {
+    const vend = ventasDelMes(m), fin = d2s(new Date(y, mm, 0));
+    r.push({m, nombre: MESES_N[mm - 1], fin, vend, com: Math.round(vend * LIA.comision), cerrado: m < hoy});
+  }
+  return r;
+}
+function movsLia() {
+  const ganados = liaMeses().filter(x => x.cerrado).flatMap(x => [
+    {fecha: x.fin, detalle: `Comisión de ${x.nombre}: 1 % de ${fmt(x.vend)} vendidos`, cargo: 0, pago: x.com},
+    {fecha: x.fin, detalle: `Bono por las redes de ${x.nombre}`, cargo: 0, pago: LIA.bono}]);
+  return [...(S.ctas.empleada || []), ...ganados].sort((a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : a.cargo - b.cargo);
+}
+function vLia() {
+  const ms = movsLia(), s = saldo(ms), ac = liaMeses().find(x => !x.cerrado);
+  let acc = 0; const filas = ms.map(m => { acc += m.cargo - m.pago; return {m, s: acc}; }).reverse();
+  const sal = x => Math.abs(x) < 0.5 ? 'en cero' : x < 0 ? 'a favor ' + fmt(-x) : 'debe ' + fmt(x);
+  return `<section class="card"><div class="spread"><h3>Cuenta de Lia</h3><span class="pill gray">Sólo la ves vos</span></div>
+    <div class="grid3"><div><div class="label">${s < -0.5 ? 'Tiene a favor' : s > 0.5 ? 'Debe' : 'Está en cero'}</div><div class="big num">${fmt(Math.abs(s))}</div><div class="small muted">Para llevarse productos del local.</div></div>
+    ${ac ? `<div><div class="label">Lleva ganado en ${ac.nombre}</div><div class="big num">${fmt(ac.com + LIA.bono)}</div><div class="small muted">Comisión ${fmt(ac.com)} (1 % de ${fmt(ac.vend)} vendidos hasta hoy) + bono ${fmt(LIA.bono)}. Se le acredita al terminar el mes.</div></div>` : ''}</div></section>
+  <section class="card"><h3>Se lleva algo</h3>
+    <div class="fields"><div class="field"><label for="emp-art">Qué se lleva</label><select id="emp-art">${opcionesArts()}</select></div>
+    <div class="field"><label for="emp-precio">Precio que le cobrás</label><input id="emp-precio" type="text" inputmode="decimal" autocomplete="off" data-monto></div>
+    <div class="field" style="align-self:end"><button type="button" class="btn primary" id="emp-lleva">Anotar</button></div></div>
+    <p class="small muted">Sale del stock y se descuenta de lo que tiene a favor. No cuenta como venta del local, así que no suma a su comisión.</p></section>
+  <section class="card"><h3>Movimientos</h3>${filas.length ? `<div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Detalle</th><th class="num">Se llevó</th><th class="num">Ganó</th><th class="num">Saldo</th></tr></thead><tbody>
+    ${filas.map(({m, s}) => `<tr><td>${fechaCorta(m.fecha)}</td><td>${esc(m.detalle)}</td><td class="num">${m.cargo ? fmt(m.cargo) : ''}</td><td class="num">${m.pago ? fmt(m.pago) : ''}</td><td class="num">${sal(s)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Sin movimientos.</p>'}
+    <p class="small muted">Lo único que le suma a favor es la comisión (1 % de todo lo que vende el local en el mes) y el bono de ${fmt(LIA.bono)} por las redes, desde diciembre 2026. Se calculan solos con las ventas: si se anula una venta, la comisión se corrige sola.</p></section>`;
+}
 function opcionesArts() { return Object.values(S.arts).filter(a => a.stock > 0).sort((a, b) => a.nombre.localeCompare(b.nombre)).map(a => `<option value="${a.cod}">${esc(a.nombre + ' · ' + a.color + ' · ' + a.talle)}</option>`).join(''); }
 function vCuentas() {
   if (ROL !== 'analia') ctaTab = 'clientes';
@@ -2115,12 +2227,12 @@ function vCuentas() {
     cuerpo = `<section class="card"><h3>Te deben</h3>${deben.length ? `<div class="tablewrap"><table><thead><tr><th>Cliente</th><th class="num">Debe</th><th></th></tr></thead><tbody>
       ${deben.map(c => `<tr><td>${esc(c.n)}</td><td class="num">${fmt(c.s)}</td><td>${verCli(c.n)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Nadie debe nada.</p>'}
       <p class="small muted">Para anotar una compra a cuenta, elegí «A cuenta» al vender.</p></section>
-      <section class="card"><h3>Señados</h3>${senados.length ? `<div class="tablewrap"><table><thead><tr><th>Cliente</th><th class="num">Tiene a favor</th><th></th></tr></thead><tbody>
-      ${senados.map(c => { const rs = reservo(c.n); return `<tr><td>${esc(c.n)}${rs.length ? `<div class="small muted">Reservó ${rs.map(esc).join(', ')}</div>` : ''}</td><td class="num">${fmt(-c.s)}</td><td>${verCli(c.n)}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="empty">Nadie tiene seña a favor.</p>'}
-      <p class="small muted">Es lo que dejaron de seña o entrega y todavía no usaron. Cuando se llevan lo reservado, se descuenta solo.</p></section>
+      <section class="card"><h3>Tienen a favor</h3>${senados.length ? `<div class="tablewrap"><table><thead><tr><th>Cliente</th><th class="num">Tiene a favor</th><th></th></tr></thead><tbody>
+      ${senados.map(c => { const rs = reservo(c.n); return `<tr><td>${esc(c.n)}${rs.length ? `<div class="small muted">Reservó ${rs.map(esc).join(', ')}</div>` : ''}</td><td class="num">${fmt(-c.s)}</td><td>${verCli(c.n)}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="empty">Nadie tiene saldo a favor.</p>'}
+      <p class="small muted">Es lo que dejaron de seña o entrega, o lo que les quedó de un cambio, y todavía no usaron. Se usa vendiéndoles «A cuenta»: se descuenta solo.</p></section>
       ${aldia.length ? `<section class="card"><h3>Al día</h3><div class="row" style="gap:6px">${aldia.map(c => `<button type="button" class="btn small" data-cliente="${esc(c.n)}">${esc(c.n)}</button>`).join('')}</div></section>` : ''}
       ${ctaCliente ? `<div class="modal-fondo"><section class="card modal" role="dialog" aria-modal="true" aria-labelledby="cli-titulo">
-      <div class="spread"><div><h3 id="cli-titulo">${esc(ctaCliente)}</h3><div class="small ${saldo(m) > 0.5 ? '' : 'muted'}">${saldo(m) > 0.5 ? 'Debe <b class="num">' + fmt(saldo(m)) + '</b>' : saldo(m) < -0.5 ? 'Tiene a favor <b class="num">' + fmt(-saldo(m)) + '</b>' : 'Está al día'}</div></div><button type="button" class="btn" id="cli-cerrar">Cerrar</button></div>
+      <div class="spread"><div><h3 id="cli-titulo">${esc(ctaCliente)}</h3><div class="small ${saldo(m) > 0.5 ? '' : 'muted'}">${saldo(m) > 0.5 ? 'Debe <b class="num">' + fmt(saldo(m)) + '</b>' : saldo(m) < -0.5 ? 'Tiene a favor <b class="num">' + fmt(-saldo(m)) + '</b>' : 'Está al día'}</div></div><div class="row" style="gap:6px">${saldo(m) < -0.5 ? `<button type="button" class="btn" data-vale="${esc(ctaCliente)}">Imprimir vale</button>` : ''}<button type="button" class="btn" id="cli-cerrar">Cerrar</button></div></div>
       <div class="modal-movs">${tablaMovs(m)}</div>
       <h3 style="margin-top:6px">Anotar un pago de ${esc(ctaCliente)}</h3>
       <div class="fields" style="align-items:end"><div class="field" style="max-width:200px"><label for="cli-pago">Cuánto paga</label><input id="cli-pago" type="text" inputmode="decimal" autocomplete="off" data-monto></div>
@@ -2128,13 +2240,7 @@ function vCuentas() {
       <div class="field" style="flex:0 0 auto"><button type="button" class="btn primary" id="cli-pagar">Anotar pago</button></div></div>
       <p class="small muted">Se descuenta de lo que debe y entra en la caja de hoy con esa forma de pago, así la planilla cierra bien.</p></section></div>` : ''}`;
   } else if (ctaTab === 'empleada') {
-    cuerpo = `<section class="card"><div class="spread"><h3>Cuenta de Lia</h3><span class="pill gray">Sólo la ves vos</span></div>
-      <div><div class="label">Debe</div><div class="big num">${fmt(saldo(S.ctas.empleada))}</div></div>${tablaMovs(S.ctas.empleada)}
-      <div class="fields"><div class="field"><label for="emp-art">Se lleva</label><select id="emp-art">${opcionesArts()}</select></div>
-      <div class="field"><label for="emp-precio">Precio que le cobrás</label><input id="emp-precio" type="text" inputmode="decimal" autocomplete="off" data-monto></div>
-      <div class="field" style="align-self:end"><button type="button" class="btn primary" id="emp-lleva">Anotar</button></div></div>
-      <div class="row"><div class="field" style="max-width:200px"><label for="emp-pago">Descuento del sueldo o pago</label><input id="emp-pago" type="text" inputmode="decimal" autocomplete="off" data-monto></div><button type="button" class="btn" id="emp-pagar" style="align-self:end">Anotar descuento</button></div>
-    </section>`;
+    cuerpo = vLia();
   } else if (ctaTab === 'emilio') {
     cuerpo = vEmilio();
   } else {
