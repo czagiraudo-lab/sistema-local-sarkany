@@ -2144,7 +2144,7 @@ function agregarDevuelto() {
 function cambioHecho(v, fac) {
   const tv = totalVenta(v), dev = v.items.filter(i => i.cant < 0).reduce((s, i) => s + i.precio, 0), lleva = dev + tv;
   return `<h3>Cambio registrado</h3><p>${esc(v.nro)} · ${esc(v.cliente)}</p><p>Devolvió ${fmt(dev)}${lleva > 0.5 ? ` · se llevó ${fmt(lleva)}` : ''}</p>
-    ${tv > 0.5 ? `<p class="num">Pagó la diferencia: ${fmt(tv)} · ${MEDIOS[v.medio]}${v.medio === 'tarjeta' ? ' en ' + v.cuotas + (v.cuotas === 1 ? ' pago' : ' cuotas') : ''}</p>${fac}` : tv < -0.5 ? `<div class="note">Le quedaron <b>${fmt(-tv)}</b> a favor en su cuenta. Lo usa cuando quiera: vendéle «A cuenta» a su nombre.</div>` : '<p>Quedó justo: no pagó nada.</p>'}
+    ${tv > 0.5 ? `<p class="num">Pagó la diferencia: ${fmt(tv)} · ${MEDIOS[v.medio]}${v.medio === 'tarjeta' ? ' en ' + v.cuotas + (v.cuotas === 1 ? ' pago' : ' cuotas') : ''}</p>${fac}` : tv < -0.5 ? `<div class="note">Le quedaron <b>${fmt(-tv)}</b> a favor en su cuenta. Lo usa cuando quiera: vendele «A cuenta» a su nombre.</div>` : '<p>Quedó justo: no pagó nada.</p>'}
     <div class="row">${tv < -0.5 ? `<button type="button" class="btn primary" data-vale="${esc(v.cliente)}">Imprimir vale</button>` : ''}<button type="button" class="btn${tv < -0.5 ? '' : ' primary'}" id="otra">Hacer otra venta</button></div>`;
 }
 function imprimirVale(cli) {
