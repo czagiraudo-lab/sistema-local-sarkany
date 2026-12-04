@@ -2533,6 +2533,7 @@ function vClientas() {
     <p class="small muted">Se cargan solas desde Vender, cuando le pedís nombre e Instagram. El número que calza sale de lo que compra (y lo podés anotar en «Calza»). Los mensajes se mandan desde el Instagram del local abierto en esta compu.</p></section>
     ${seguir.length ? `<section class="card"><h3>Para seguir (${seguir.length})</h3><p class="small muted">Tocá el botón: se abre su perfil en Instagram y tocás «Seguir».</p>
     <div class="tablewrap"><table><tbody>${seguir.map(c => `<tr><td><b>${esc(c.nombre)}</b></td><td>@${esc(c.instagram)}</td><td style="text-align:right">${botonSeguir(c, 'Abrir su perfil')}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+    ${catalogoHtml()}
     ${tandaHtml()}
     <section class="card"><h3>Avisar un par</h3>
     <p class="small muted">Buscá el par (modelo, color o talle) y te muestro las clientas que calzan ese número. Al tocar «Escribile» se copia el mensaje y se abre su perfil: tocá «Enviar mensaje» y pegalo. A cada una, como mucho una vez cada ${AVISO_DIAS} días.</p>
@@ -2707,6 +2708,17 @@ document.addEventListener('click', ev => {
   const c = (S.clientas || []).find(x => x.id === tandaVid.cid); if (!c) return;
   if (b.id === 'td-enviar') enviarTanda(c); else if (b.id === 'td-bajar') bajarVideoClienta(c); else { URL.revokeObjectURL(tandaVid.url); tandaVid = null; render(); }
 });
+const CATALOGO_URL = 'https://czagiraudo-lab.github.io/sistema-local-sarkany/catalogo/';
+function catalogoHtml() {
+  const m = {};
+  for (const a of Object.values(S.arts)) { if (!(a.stock > 0)) continue; const k = a.rubro + '|' + a.nombre + '|' + (a.color || ''); m[k] = m[k] || {a, foto: false}; if (a.foto) m[k].foto = true; }
+  const xs = Object.values(m), sin = xs.filter(x => !x.foto), con = xs.length - sin.length;
+  return `<section class="card"><h3>Catálogo para las clientas</h3>
+    <p class="small muted">Una página con todo lo que hay hoy en el local, con foto y los talles que quedan, <b>sin precios</b>: la clienta elige y te consulta por Instagram. Se arma sola con el stock: lo que se vende o se reserva desaparece. Ponelo en la bio de Instagram y mandalo cuando te pregunten «qué tenés».</p>
+    <div class="row"><input type="text" readonly value="${CATALOGO_URL}" style="flex:1;min-width:240px" aria-label="Link del catálogo"><button type="button" class="btn primary" id="cat-copiar">Copiar el link</button><a class="btn" href="${CATALOGO_URL}" target="_blank" rel="noopener">Ver el catálogo</a></div>
+    <p class="small muted">${con} modelos con foto.${sin.length ? ` ${sin.length === 1 ? 'Uno no aparece porque no tiene' : sin.length + ' no aparecen porque no tienen'} foto: ${sin.slice(0, 12).map(x => esc(x.a.nombre)).join(', ')}${sin.length > 12 ? '…' : ''}. La foto se carga desde Stock.` : ''}</p></section>`;
+}
+document.addEventListener('click', ev => { if (ev.target && ev.target.id === 'cat-copiar') navigator.clipboard.writeText(CATALOGO_URL).then(() => aviso('Link del catálogo copiado.')).catch(() => aviso(CATALOGO_URL)); });
 async function avisarClienta(id) {
   const c = (S.clientas || []).find(x => x.id === id), a = S.arts[cliCod]; if (!c || !a) return;
   const nom = c.nombre.replace(/^@.*/, '').trim().split(/\s+/)[0] || '', txt = (cliMsg || mensajeBase(a)).replace(/\[nombre\]/g, nom).replace(/Hola !/, 'Hola!');

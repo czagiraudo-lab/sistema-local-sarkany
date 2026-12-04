@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catálogo · Sarkany Villa María</title>
+<meta name="description" content="Lo que hay hoy en el local de Sarkany Villa María, con los talles disponibles. Consultanos por mensaje.">
+<meta property="og:title" content="Catálogo · Sarkany Villa María">
+<meta property="og:description" content="Lo que hay hoy en el local, con los talles disponibles. Elegí y consultanos por mensaje.">
+<meta property="og:image" content="https://czagiraudo-lab.github.io/sistema-local-sarkany/icono-512.png">
+<meta name="theme-color" content="#141414">
+<link rel="icon" href="../icono-192.png">
+<!-- Catálogo para las clientas (Pablo, 4/12/2026). Se arma solo con el stock del sistema (función catalogo() de Supabase:
+     sólo modelo, color, foto y talles libres). Analía no quiere mostrar precios: se consultan por mensaje. -->
+<style>
+  * { box-sizing: border-box; }
+  :root { --negro: #141414; --oro: #C49A3C; --gris: #6b6b6b; --linea: #e6e3dd; --fondo: #faf9f7; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; color: var(--negro); background: var(--fondo); }
+  header { background: var(--negro); color: #fff; text-align: center; padding: 22px 16px 18px; }
+  header svg { height: 92px; display: block; margin: 0 auto; }
+  header p { margin: 10px 0 0; font-size: .95rem; color: #d9d4c8; }
+  .barra { position: sticky; top: 0; z-index: 5; background: var(--fondo); border-bottom: 1px solid var(--linea); padding: 10px 12px 8px; }
+  .fila { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
+  .fila::-webkit-scrollbar { display: none; }
+  .chip { flex: none; border: 1px solid var(--linea); background: #fff; color: var(--negro); border-radius: 999px; padding: 7px 13px; font: inherit; font-size: .9rem; cursor: pointer; }
+  .chip[aria-pressed="true"] { background: var(--negro); border-color: var(--negro); color: #fff; }
+  .chip.talle { min-width: 42px; }
+  .etq { flex: none; align-self: center; font-size: .8rem; color: var(--gris); margin-right: 2px; }
+  .buscar { width: 100%; margin-bottom: 8px; border: 1px solid var(--linea); border-radius: 10px; padding: 9px 12px; font: inherit; background: #fff; }
+  main { max-width: 1100px; margin: 0 auto; padding: 12px; }
+  .cuenta { font-size: .85rem; color: var(--gris); margin: 2px 2px 10px; }
+  .grilla { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  @media (min-width: 640px) { .grilla { grid-template-columns: repeat(3, 1fr); } }
+  @media (min-width: 960px) { .grilla { grid-template-columns: repeat(4, 1fr); gap: 14px; } }
+  .art { background: #fff; border: 1px solid var(--linea); border-radius: 12px; overflow: hidden; cursor: pointer; text-align: left; padding: 0; font: inherit; color: inherit; display: flex; flex-direction: column; }
+  .art:focus-visible, .chip:focus-visible, .btn:focus-visible { outline: 3px solid var(--oro); outline-offset: 2px; }
+  .foto { position: relative; aspect-ratio: 1; background: #fff; }
+  .foto img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .nuevo { position: absolute; top: 8px; left: 8px; background: var(--oro); color: #fff; font-size: .7rem; font-weight: 700; letter-spacing: .08em; padding: 3px 7px; border-radius: 4px; }
+  .datos { padding: 8px 10px 10px; border-top: 1px solid var(--linea); flex: 1; }
+  .nom { font-weight: 700; font-size: .95rem; letter-spacing: .02em; }
+  .col { font-size: .85rem; color: var(--gris); min-height: 1.1em; }
+  .tal { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+  .tal span { font-size: .75rem; border: 1px solid var(--linea); border-radius: 4px; padding: 1px 5px; }
+  .tal span.si { border-color: var(--negro); background: var(--negro); color: #fff; }
+  .vacio { text-align: center; color: var(--gris); padding: 40px 10px; }
+  footer { text-align: center; color: var(--gris); font-size: .85rem; padding: 18px 16px 40px; }
+  footer a { color: var(--negro); }
+  dialog { border: 0; border-radius: 16px; padding: 0; width: min(520px, 94vw); max-height: 92vh; }
+  dialog::backdrop { background: rgba(0,0,0,.55); }
+  .ficha img { width: 100%; aspect-ratio: 1; object-fit: contain; background: #fff; display: block; }
+  .ficha .cuerpo { padding: 14px 16px 16px; }
+  .ficha h2 { margin: 0; font-size: 1.3rem; letter-spacing: .03em; }
+  .ficha .tal { gap: 6px; margin: 10px 0 4px; }
+  .ficha .tal button { min-width: 44px; }
+  .btn { display: block; width: 100%; border: 0; border-radius: 10px; padding: 12px; font: inherit; font-weight: 700; cursor: pointer; margin-top: 10px; text-align: center; text-decoration: none; }
+  .btn.ig { background: var(--negro); color: #fff; }
+  .btn.wa { background: #1f7a4d; color: #fff; }
+  .btn.cerrar { background: transparent; color: var(--gris); font-weight: 400; }
+  .nota { font-size: .85rem; color: var(--gris); margin: 8px 0 0; }
+  .aviso { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: var(--negro); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: .9rem; z-index: 50; max-width: 92vw; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="62 80 322 324" role="img" aria-label="Sarkany Villa María Store">
+    <polygon fill="#fff" points="70,88 205,88 205,208 112,208 209,352 182,352 70,186 183,186 183,110 70,110"/>
+    <polygon fill="#fff" points="375,88 240,88 240,208 333,208 236,352 263,352 375,186 262,186 262,110 375,110"/>
+    <text transform="translate(289,346) rotate(-56)" fill="#fff" font-family="Century Gothic, Segoe UI, sans-serif" font-size="21" letter-spacing="2.4">SARKANY</text>
+    <text x="222.5" y="380" fill="#fff" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="19.5">VILLA MARÍA</text>
+    <text x="222.5" y="399" fill="#fff" text-anchor="middle" font-family="Arial, sans-serif" font-size="17">STORE</text>
+  </svg>
+  <p>Lo que hay hoy en el local, con los talles disponibles. Elegí y consultanos por mensaje.</p>
+</header>
+<div class="barra">
+  <input class="buscar" id="q" type="search" placeholder="Buscar un modelo" aria-label="Buscar un modelo" autocomplete="off">
+  <div class="fila" id="rubros" role="group" aria-label="Qué buscás"></div>
+  <div class="fila" id="talles" role="group" aria-label="Tu talle"></div>
+</div>
+<main>
+  <div class="cuenta" id="cuenta">Cargando…</div>
+  <div class="grilla" id="grilla"></div>
+</main>
+<footer>
+  Precios, formas de pago y cuotas: consultanos por mensaje.<br>
+  Instagram <a href="https://www.instagram.com/rickysarkanyvm/" target="_blank" rel="noopener">@rickysarkanyvm</a>
+</footer>
+<dialog id="ficha" aria-labelledby="f-nom"></dialog>
+<script>
+const API = 'https://nvxrxhoarvdtrhgfslbx.supabase.co/rest/v1/rpc/catalogo', KEY = 'sb_publishable_SNRmge8Vl-OtDzEatUswWw_f2wN-gtt';
+const IG = 'rickysarkanyvm';
+const WA = ''; // número de WhatsApp del local, con característica (ej. 3534123456). Vacío: sólo Instagram.
+const RUBROS = ['Calzado', 'Zapatillas', 'Carteras', 'Accesorios', 'Ropa', 'Perfumes', 'Hombre'];
+const COLORES = {NG: 'Negro', MR: 'Marrón', BL: 'Blanco', OF: 'Off white', CQ: 'Chocolate', FN: 'Natural', MB: 'Suela', EP: 'Nude', OP: 'Plata', VD: 'Verde', AC: 'Celeste', AZ: 'Azul', RJ: 'Rojo', GR: 'Gris', BG: 'Beige', RS: 'Rosa', DORADA: 'Dorado'};
+const LETRAS = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL'];
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const unico = t => /^(u|único|unico|ú)$/i.test(String(t).trim());
+const ordenTalle = (a, b) => { const k = t => unico(t) ? [3, 0] : /^\d+$/.test(t) ? [0, +t] : LETRAS.includes(t.toUpperCase()) ? [1, LETRAS.indexOf(t.toUpperCase())] : [2, t]; const x = k(a), y = k(b); return x[0] - y[0] || (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0); };
+function colorNombre(c) { c = String(c || '').trim(); const m = /-\s*([A-Za-zÁÉÍÓÚáéíóúñÑ ]+)$/.exec(c); if (m) return m[1].trim()[0].toUpperCase() + m[1].trim().slice(1).toLowerCase(); const k = c.split(/[\s(]/)[0].toUpperCase(); return COLORES[k] ? COLORES[k] + (/gamuza/i.test(c) ? ' gamuza' : '') : ''; }
+// Temporada más nueva (SS27 = primavera-verano 2026-27 > FW26): esos modelos llevan «Nuevo».
+const valorTemp = t => { const m = /^(SS|FW)(\d\d)$/.exec(t || ''); return m ? +m[2] - (m[1] === 'SS' ? 0.5 : 0) : -1; };
+const fotoUrl = f => /^https?:/.test(f) ? f : '../' + String(f).replace(/^\/+/, '');
+let arts = [], rubro = '', talle = '', q = '', actual = null, elegido = '';
+
+async function cargar() {
+  try {
+    const r = await fetch(API, {method: 'POST', headers: {apikey: KEY, 'Content-Type': 'application/json'}, body: '{}'});
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    const ult = Math.max(-1, ...d.flatMap(a => a.temps.map(valorTemp)));
+    arts = d.map(a => ({...a, talles: a.talles.slice().sort(ordenTalle), colorN: colorNombre(a.color), nuevo: ult > 0 && a.temps.some(t => valorTemp(t) === ult)}))
+      .sort((a, b) => (b.nuevo - a.nuevo) || String(b.ingreso || '').localeCompare(String(a.ingreso || '')) || a.nombre.localeCompare(b.nombre));
+    pintar();
+  } catch (e) {
+    $('#cuenta').textContent = 'No se pudo cargar el catálogo. Probá de nuevo en un rato o escribinos por Instagram.';
+  }
+}
+const deRubro = () => arts.filter(a => !rubro || a.rubro === rubro || (rubro === 'Nuevo' && a.nuevo));
+function pintar() {
+  const rs = RUBROS.filter(r => arts.some(a => a.rubro === r));
+  const hayNuevo = arts.some(a => a.nuevo);
+  $('#rubros').innerHTML = [['', 'Todo'], ...(hayNuevo ? [['Nuevo', 'Lo nuevo']] : []), ...rs.map(r => [r, r])]
+    .map(([v, t]) => `<button type="button" class="chip" data-rubro="${esc(v)}" aria-pressed="${rubro === v}">${esc(t)}</button>`).join('');
+  const ts = [...new Set(deRubro().flatMap(a => a.talles))].filter(t => !unico(t)).sort(ordenTalle);
+  if (talle && !ts.includes(talle)) talle = '';
+  $('#talles').innerHTML = ts.length > 1 ? '<span class="etq">Tu talle</span>' + ts.map(t => `<button type="button" class="chip talle" data-talle="${esc(t)}" aria-pressed="${talle === t}">${esc(t)}</button>`).join('') : '';
+  const qq = q.trim().toLowerCase();
+  const xs = deRubro().filter(a => (!talle || a.talles.includes(talle)) && (!qq || (a.nombre + ' ' + a.colorN + ' ' + a.rubro).toLowerCase().includes(qq)));
+  $('#cuenta').textContent = xs.length === 1 ? '1 modelo' : xs.length + ' modelos' + (talle ? ' en talle ' + talle : '');
+  $('#grilla').innerHTML = xs.length ? xs.map(a => `<button type="button" class="art" data-i="${arts.indexOf(a)}" aria-label="${esc(a.nombre)}${a.colorN ? ', ' + esc(a.colorN) : ''}">
+      <div class="foto"><img src="${esc(fotoUrl(a.foto))}" alt="" loading="lazy">${a.nuevo ? '<span class="nuevo">NUEVO</span>' : ''}</div>
+      <div class="datos"><div class="nom">${esc(a.nombre)}</div><div class="col">${esc(a.colorN)}${a.colorN && a.rubro !== rubro ? ' · ' : ''}${a.rubro !== rubro ? esc(a.rubro) : ''}</div>
+      ${a.talles.some(t => !unico(t)) ? `<div class="tal">${a.talles.map(t => `<span class="${t === talle ? 'si' : ''}">${esc(t)}</span>`).join('')}</div>` : ''}</div></button>`).join('')
+    : '<div class="vacio">No hay nada con esa búsqueda. Probá con otro talle o escribinos: a veces entra justo lo que buscás.</div>';
+}
+function consulta() {
+  const a = actual;
+  return `Hola! Vi en el catálogo ${a.nombre}${a.colorN ? ' ' + a.colorN.toLowerCase() : ''}${elegido ? ', talle ' + elegido : ''}. ¿Me pasás el precio?`;
+}
+function abrirFicha(a) {
+  actual = a; elegido = a.talles.includes(talle) ? talle : (a.talles.length === 1 ? a.talles[0] : '');
+  const conTalle = a.talles.some(t => !unico(t));
+  $('#ficha').innerHTML = `<div class="ficha"><img src="${esc(fotoUrl(a.foto))}" alt="${esc(a.nombre)}">
+    <div class="cuerpo"><h2 id="f-nom">${esc(a.nombre)}</h2><div class="col">${esc([a.colorN, a.rubro].filter(Boolean).join(' · '))}</div>
+    ${conTalle ? `<div class="nota">Talles que hay hoy${a.talles.length > 1 ? ' (tocá el tuyo)' : ''}:</div><div class="tal">${a.talles.map(t => `<button type="button" class="chip talle" data-elegir="${esc(t)}" aria-pressed="${t === elegido}">${esc(t)}</button>`).join('')}</div>` : ''}
+    <button type="button" class="btn ig" id="f-ig">Consultar por Instagram</button>
+    ${WA ? '<a class="btn wa" id="f-wa" target="_blank" rel="noopener">Consultar por WhatsApp</a>' : ''}
+    <p class="nota">Te pasamos el precio y las formas de pago por mensaje.</p>
+    <button type="button" class="btn cerrar" id="f-cerrar">Cerrar</button></div></div>`;
+  linkWa(); $('#ficha').showModal();
+}
+function linkWa() {
+  const w = $('#f-wa'); if (!w) return;
+  let n = WA.replace(/\D/g, '').replace(/^0/, ''); if (n.length === 10) n = '549' + n;
+  w.href = 'https://wa.me/' + n + '?text=' + encodeURIComponent(consulta());
+}
+function avisar(t) { const d = document.createElement('div'); d.className = 'aviso'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 4500); }
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('button,a'); if (!b) { if (ev.target === $('#ficha')) $('#ficha').close(); return; }
+  if (b.dataset.rubro != null) { rubro = b.dataset.rubro; pintar(); return; }
+  if (b.dataset.talle != null) { talle = talle === b.dataset.talle ? '' : b.dataset.talle; pintar(); return; }
+  if (b.dataset.i != null) { abrirFicha(arts[+b.dataset.i]); return; }
+  if (b.dataset.elegir != null) { elegido = elegido === b.dataset.elegir ? '' : b.dataset.elegir; document.querySelectorAll('[data-elegir]').forEach(x => x.setAttribute('aria-pressed', x.dataset.elegir === elegido)); linkWa(); return; }
+  if (b.id === 'f-cerrar') { $('#ficha').close(); return; }
+  if (b.id === 'f-ig') {
+    let ok = false; try { await navigator.clipboard.writeText(consulta()); ok = true; } catch (e) {}
+    window.open('https://ig.me/m/' + IG, '_blank', 'noopener');
+    avisar(ok ? 'Copiamos tu consulta: pegala en el chat y envianosla.' : 'Escribinos el modelo y tu talle en el chat.');
+  }
+});
+$('#q').addEventListener('input', e => { q = e.target.value; pintar(); });
+document.addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.style.visibility = 'hidden'; }, true);
+cargar();
+</script>
+</body>
+</html>
