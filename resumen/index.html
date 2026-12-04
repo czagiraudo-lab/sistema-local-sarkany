@@ -1862,7 +1862,7 @@ const fechaPromo = f => { const d = s2d(f); return DIAS[d.getDay()] + ' ' + d.ge
 function stockPorModelo() { const m = {}; for (const a of Object.values(S.arts)) { const k = claveArt(a); m[k] = (m[k] || 0) + Math.max(0, a.stock); } return m; }
 function candidatosPromo() {
   const pm = stockPorModelo(), q = promoCfg.q.trim().toLowerCase(), m = promoCfg.margen, cu = promoCfg.cuotas;
-  return Object.values(S.arts).filter(a => a.stock > 0 && !esTemp(a) && a.costo > 0 && a.precio > 0
+  return Object.values(S.arts).filter(a => a.stock > 0 && !esTemp(a) && a.temp !== 'ART' && a.costo > 0 && a.precio > 0
       && (promoCfg.rubro === 'todo' || a.rubro === 'Calzado' || a.rubro === 'Zapatillas')
       && (!promoCfg.unicos || pm[claveArt(a)] === 1)
       && (!promoCfg.contados || !!a.controlado)
