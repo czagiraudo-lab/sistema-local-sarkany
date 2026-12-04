@@ -897,10 +897,10 @@ function vStock() {
     <div class="fields">
       <div class="field"><label for="st-q">Buscar</label><input id="st-q" type="search" value="${esc(stockFiltro.q)}" placeholder="Modelo o color"></div>
       <div class="field"><label for="st-rubro">Rubro</label><select id="st-rubro"><option value="">Todos</option>${rubros.map(r => `<option ${stockFiltro.rubro === r ? 'selected' : ''}>${r}</option>`).join('')}</select></div>
-      <div class="field"><label for="st-temp">Temporada</label><select id="st-temp">${op('', 'Todas')}${op('t', T.nombre)}${op('v', 'Todo el stock viejo')}${temps.filter(t => t !== T.cod).map(t => op('T:' + t, nombreTemp(t))).join('')}${an ? op('r', 'Para revisar') + op('w', 'Precio distinto a la web') : ''}</select></div>
+      <div class="field"><label for="st-temp">Temporada</label><select id="st-temp">${op('', 'Todas')}${op('t', T.nombre)}${op('v', 'Todo el stock viejo')}${op('f', 'Stock viejo sin foto')}${temps.filter(t => t !== T.cod).map(t => op('T:' + t, nombreTemp(t))).join('')}${an ? op('r', 'Para revisar') + op('w', 'Precio distinto a la web') : ''}</select></div>
       <div class="field" style="align-self:end;flex:0 0 auto"><div class="row" style="gap:8px"><button type="button" class="btn" id="st-imprimir">Imprimir para controlar</button>${an ? `<button type="button" class="btn primary" id="st-controlar">${conteo ? 'Seguir el control' : 'Controlar en pantalla'}</button>` : ''}</div></div>
     </div>
-    ${an ? vControles() : ''}
+    ${stockFiltro.temp === 'f' ? '<div class="note"><b>Fotos para Instagram.</b> Con estas fotos se arman las promos. Sacale una al par entero, de costado, sobre fondo blanco o liso, con luz de día (cerca de la vidriera o una ventana) y sin flash. Que se vea nítida y derecha. Tocá «Cargar foto» en el modelo y elegí sacar la foto o una de la galería.</div>' : ''}${an ? vControles() : ''}
     <div id="stock-tabla" style="margin-top:10px"></div></section>`;
 }
 let stockEdit = null;
@@ -966,7 +966,7 @@ function listaStock() {
   for (const a of Object.values(S.arts)) {
     if (q && !(a.nombre + ' ' + a.color + ' ' + a.cod + ' ' + nombreTemp(a.temp)).toLowerCase().includes(q)) continue;
     if (stockFiltro.rubro && a.rubro !== stockFiltro.rubro) continue;
-    if ((ft === 't' && !esTemp(a)) || (ft === 'v' && esTemp(a)) || (ft.startsWith('T:') && a.temp !== ft.slice(2)) || (ft === 'r' && !(a.obs && a.obs.length)) || (ft === 'w' && !difWeb(a))) continue;
+    if ((ft === 't' && !esTemp(a)) || (ft === 'v' && esTemp(a)) || (ft.startsWith('T:') && a.temp !== ft.slice(2)) || (ft === 'r' && !(a.obs && a.obs.length)) || (ft === 'w' && !difWeb(a)) || (ft === 'f' && (esTemp(a) || a.temp === 'ART' || !!a.foto || !(a.stock > 0)))) continue;
     const k = a.nombre + '|' + a.color + '|' + a.temp + '|' + a.grupo;
     (g[k] = g[k] || []).push(a);
   }
@@ -1255,7 +1255,7 @@ function renderStock() {
   ${lista.map(xs => { const a = xs[0], vieja = !esTemp(a), st = xs.reduce((t, x) => t + x.stock, 0);
     const talles = xs.filter(x => x.stock > 0).map(x => `<span class="tl">${esc(x.talle)}<b>${x.stock}</b>${reservadas(x.cod) ? `<small class="muted">${reservadas(x.cod)} reserv.</small>` : ''}</span>`).join('') || '<span class="muted">sin stock</span>';
     const meses = a.sk || iniTemp(a.temp) ? Math.max(0, Math.round(mesesEntre(s2d(a.ingreso), HOY))) + ' meses' : '—';
-    return `<tr><td class="fcell">${fotoDe(a)}</td><td><b>${esc(a.nombre)}</b> · ${esc(a.color)}<div class="row small" style="gap:6px;margin-top:3px">${vieja ? `<span class="pill warn">${esc(nombreTemp(a.temp))}</span>` : `<span class="pill gray">${esc(T.nombre)}</span>`}<span class="muted">${esc(a.rubro)}</span>${an && xs.some(x => x.controlado) ? (u => `<span class="pill contado" title="Último control de stock de este artículo: ${fechaCorta(u)}">✓ Contado ${u === d2s(HOY) ? 'hoy' : u === d2s(addDays(HOY, -1)) ? 'ayer' : 'el ' + fechaCorta(u)}</span>`)(xs.map(x => x.controlado).filter(Boolean).sort().pop()) : ''}${an ? `<button type="button" class="btn small" data-editar-art="${esc(claveArt(a))}" aria-label="Editar ${esc(a.nombre + ' ' + a.color)}">${stockEdit === claveArt(a) ? 'Cerrar' : 'Editar'}</button>` : ''}</div>${an && a.obs && a.obs.length ? `<div class="revisar small"><b>Revisar:</b> ${a.obs.map(esc).join('. ')}.<div class="cod">Venía del Excel: ${esc(a.hoja)}</div></div>` : ''}</td>
+    return `<tr><td class="fcell">${fotoDe(a)}${a.foto ? '' : `<button type="button" class="btn small" data-foto-cargar="${esc(claveArt(a))}" style="margin-top:4px">Cargar foto</button>`}</td><td><b>${esc(a.nombre)}</b> · ${esc(a.color)}<div class="row small" style="gap:6px;margin-top:3px">${vieja ? `<span class="pill warn">${esc(nombreTemp(a.temp))}</span>` : `<span class="pill gray">${esc(T.nombre)}</span>`}<span class="muted">${esc(a.rubro)}</span>${an && xs.some(x => x.controlado) ? (u => `<span class="pill contado" title="Último control de stock de este artículo: ${fechaCorta(u)}">✓ Contado ${u === d2s(HOY) ? 'hoy' : u === d2s(addDays(HOY, -1)) ? 'ayer' : 'el ' + fechaCorta(u)}</span>`)(xs.map(x => x.controlado).filter(Boolean).sort().pop()) : ''}${an ? `<button type="button" class="btn small" data-editar-art="${esc(claveArt(a))}" aria-label="Editar ${esc(a.nombre + ' ' + a.color)}">${stockEdit === claveArt(a) ? 'Cerrar' : 'Editar'}</button>` : ''}</div>${an && a.obs && a.obs.length ? `<div class="revisar small"><b>Revisar:</b> ${a.obs.map(esc).join('. ')}.<div class="cod">Venía del Excel: ${esc(a.hoja)}</div></div>` : ''}</td>
     <td><div class="tls">${talles}</div></td><td class="num">${st === 0 ? '<span class="muted">0</span>' : st}</td>
     <td class="num">${a.precio ? fmt(a.precio) : '<span class="muted">Sin precio</span>'}${webDe(a) ? `${webStock(webDe(a))}${an && difWeb(a) ? `<div class="small" style="color:var(--warn)">La lista de la web es otra</div>` : ''}` : ''}${a.ef ? `<div class="small muted">Efectivo ${fmt(a.ef)}</div>` : ''}${a.costo > 0 ? `<div class="small minimo">No bajar de <b>${fmtP(pisoPrecio(a))}</b></div>${an ? `<div class="small muted">3 cuotas ${fmtP(pisoPrecio(a, 'tarjeta', 'B', 3))} · 6 cuotas ${fmtP(pisoPrecio(a, 'tarjeta', 'B', 6))}</div><div class="small muted">Efectivo ${fmtP(pisoPrecio(a, 'efectivo', 'I'))}</div>` : ''}` : ''}</td>${an ? `<td class="num">${a.costo ? fmt(a.costo) : '—'}<div class="small muted">${a.costoEst ? 'estimado' : 'de la factura'}</div></td><td class="num">${meses}</td>` : ''}</tr>${an && stockEdit === claveArt(a) ? formEdit(xs) : ''}`; }).join('')}
   </tbody></table></div>`;
@@ -1840,7 +1840,7 @@ document.addEventListener('click', ev => {
   if (b.dataset.emiBorrar) { borrarEmilio(b.dataset.emiBorrar); return; }
   if (b.dataset.emiTodo) { emiTodo = !emiTodo; render(); }
 });
-let promoCfg = {fecha: '', titulo: '', tituloAuto: true, margen: 10, cuotas: 3, rubro: 'pares', unicos: true, contados: true, q: ''}, promoSel = new Set(), promoTodos = false, promoVer = null, promoImgs = null, promoArmando = null;
+let promoCfg = {fecha: '', titulo: '', tituloAuto: true, margen: 10, cuotas: 3, rubro: 'pares', unicos: true, contados: false, q: ''}, promoSel = new Set(), promoTodos = false, promoVer = null, promoImgs = null, promoArmando = null;
 const PROMO_MAX = 19; // Instagram: hasta 20 imágenes, la primera es la portada
 // Nombres de color sacados de los links de la web de Sarkany (NG → negro, etc.); si no se conoce, en la publicación va sólo el talle.
 const COLORES = {NG: 'Negro', MR: 'Marrón', BL: 'Blanco', OF: 'Off white', CQ: 'Chocolate', FN: 'Natural', MB: 'Suela', EP: 'Nude', OP: 'Plata', VD: 'Verde', AC: 'Celeste', AZ: 'Azul', RJ: 'Rojo', GR: 'Gris', BG: 'Beige', RS: 'Rosa', DORADA: 'Dorado'};
@@ -1910,6 +1910,7 @@ function vPromos() {
     <div class="field" style="max-width:220px;margin:0"><input id="pr-q" type="search" autocomplete="off" placeholder="Buscar modelo" aria-label="Buscar modelo" value="${esc(promoCfg.q)}"></div></div>
     <p class="small muted">Cada precio deja ${promoCfg.margen} % de ganancia sobre el costo actualizado por inflación, después de IVA, Ingresos Brutos y la comisión de la tarjeta${cu > 1 ? ' y de las cuotas' : ''}, y se redondea para arriba a …999. Los dos precios son con factura. No aparecen los que con ese precio no quedarían más baratos que la lista.</p>
     <div class="spread" style="margin-top:6px"><h3>Pares para elegir</h3><span class="small muted">${cands.length} pares · elegiste ${promoSel.size}</span></div>
+    ${(n => n ? `<div class="note">${n} de estos ${n === 1 ? 'par no tiene' : 'pares no tienen'} foto, y la foto es lo que vende en Instagram. Pedile a Lia que las saque: en Stock, Temporada «Stock viejo sin foto», toca «Cargar foto» en cada uno.</div>` : '')(cands.filter(x => !x.a.foto).length)}
     ${cands.length ? `<div class="tablewrap"><table class="stock"><thead><tr><th></th><th></th><th>Artículo</th><th>Temporada</th><th class="num">Lista</th><th class="num">Efectivo o transf.</th><th class="num">Tarjeta</th><th class="num">Menos</th></tr></thead><tbody>
     ${ver.map(({a, ef, tar, dto, unico}) => `<tr><td><input type="checkbox" data-pr-sel="${esc(a.cod)}"${promoSel.has(a.cod) ? ' checked' : ''} aria-label="Elegir ${esc(a.nombre)} talle ${esc(a.talle)}"></td><td>${fotoDe(a)}</td>
       <td><b>${esc(a.nombre)}</b> · ${esc(colorNombre(a) || a.color)} · talle ${esc(a.talle)}${a.foto ? '' : ' <span class="pill gray">Sin foto</span>'}${unico ? ' <span class="pill warn">Par único</span>' : a.stock > 1 ? ` <span class="small muted">(${a.stock})</span>` : ''}<div class="small muted">Costo actualizado ${fmtP(costoAct(a))}${a.controlado ? ' · contado el ' + fechaCorta(a.controlado) : ' · <span style="color:var(--warn)">sin contar</span>'}</div></td>
@@ -2027,6 +2028,25 @@ document.addEventListener('change', ev => {
 document.addEventListener('input', ev => { const t = ev.target; if (t && t.id === 'pr-q') { promoCfg.q = t.value; render(); const i = $('#pr-q'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } } });
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && promoVer) cerrarPromo(); });
 window.addEventListener('hashchange', () => { if (promoVer) promoVer = null; });
+let fotoClave = null;
+document.body.insertAdjacentHTML('beforeend', '<input type="file" id="foto-modelo" accept="image/*" class="sr" aria-hidden="true" tabindex="-1">');
+async function cargarFotoModelo(file) {
+  const xs = Object.values(S.arts).filter(a => claveArt(a) === fotoClave); if (!xs.length || !file) return;
+  aviso('Subiendo la foto…');
+  try {
+    const blob = await achicarFoto(file);
+    const nombre = (xs[0].nombre + '-' + xs[0].color + '-' + (xs[0].temp || '')).normalize('NFD').replace(/[^\w-]+/g, '').toLowerCase() + '-' + Date.now() + '.jpg';
+    const {error} = await db.storage.from('fotos').upload('art/' + nombre, blob, {contentType: 'image/jpeg', upsert: false});
+    if (error) throw error;
+    const url = db.storage.from('fotos').getPublicUrl('art/' + nombre).data.publicUrl;
+    await grabar(db.rpc('poner_foto', {p_cods: xs.map(a => a.cod), p_url: url}));
+    const sinFoto = o => (o || []).filter(x => !/cargale la foto/.test(x)).map(x => x.replace(' y la foto', ''));
+    xs.forEach(a => { a.foto = url; a.obs = sinFoto(a.obs); });
+    render(); aviso('Foto guardada: ' + xs[0].nombre + '.');
+  } catch (e) { aviso('No se pudo subir la foto: ' + textoError(e), true); }
+}
+document.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('[data-foto-cargar]'); if (!b) return; fotoClave = b.dataset.fotoCargar; const i = $('#foto-modelo'); i.value = ''; i.click(); });
+document.addEventListener('change', ev => { if (ev.target && ev.target.id === 'foto-modelo' && ev.target.files[0]) cargarFotoModelo(ev.target.files[0]); });
 function opcionesArts() { return Object.values(S.arts).filter(a => a.stock > 0).sort((a, b) => a.nombre.localeCompare(b.nombre)).map(a => `<option value="${a.cod}">${esc(a.nombre + ' · ' + a.color + ' · ' + a.talle)}</option>`).join(''); }
 function vCuentas() {
   if (ROL !== 'analia') ctaTab = 'clientes';
@@ -2469,7 +2489,7 @@ document.addEventListener('paste', ev => {
 });
 document.addEventListener('paste', ev => { if (vistaActual() === 'gastos' && ev.clipboardData && ev.clipboardData.files.length) { ev.preventDefault(); sumarArchivos(ev.clipboardData.files); } });
 // ---- Fotos de los artículos: se achican en el navegador y se guardan en la carpeta «fotos» de Supabase ----
-async function achicarFoto(file, max = 900) {
+async function achicarFoto(file, max = 1600) {
   const bmp = await createImageBitmap(file);
   const k = Math.min(1, max / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
   c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
