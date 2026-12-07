@@ -342,8 +342,9 @@ function pagadoEnMes(y, m) { const k = mesKey(y, m); return S.gastos.filter(g =>
 function mesesTemporada(hasta) { const r = []; for (let d = new Date(T.ini.getFullYear(), T.ini.getMonth(), 1); d <= hasta; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) r.push(d); return r; }
 function gastosDelMes(y, m) {
   const pagado = pagadoEnMes(y, m);
-  if (new Date(y, m, 1) <= HOY) return pagado;
-  const v = mesesTemporada(HOY).map(d => pagadoEnMes(d.getFullYear(), d.getMonth())).filter(x => x > 0);
+  const iniHoy = new Date(HOY.getFullYear(), HOY.getMonth(), 1), ini = new Date(y, m, 1);
+  if (ini < iniHoy) return pagado;
+  const v = mesesTemporada(HOY).filter(d => d < iniHoy).map(d => pagadoEnMes(d.getFullYear(), d.getMonth())).filter(x => x > 0);
   return Math.max(pagado, v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0);
 }
 const yLista = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1] : a.join('');
@@ -373,10 +374,10 @@ function faltaParaResultado() {
 function estadoTemporada() {
   const a = analizar(T.ini, HOY, esTemp);
   const gTot = gastosRango(T.ini, T.fin).total, dias = diasEntre(T.ini, T.fin) + 1, gd = gTot / dias;
-  const diasPagados = Math.max(0, a.margen / gd);
+  const todo = analizar(T.ini, HOY, () => true), diasPagados = Math.max(0, todo.margen / gd);
   const pagadoHasta = addDays(T.ini, Math.floor(diasPagados));
   const ritmo = Math.floor(diasPagados) - diasEntre(T.ini, HOY);
-  return {a, gTot, gd, dias, diasPagados, pagadoHasta, ritmo, pagada: a.margen >= gTot, sobrante: a.margen - gTot};
+  return {a, gTot, gd, dias, diasPagados, pagadoHasta, ritmo, pagada: todo.margen >= gTot, sobrante: todo.margen - gTot, todo};
 }
 
 // ---------- Estado: todo vive en la base (Supabase) ----------
