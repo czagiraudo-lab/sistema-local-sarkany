@@ -2539,7 +2539,7 @@ document.addEventListener('click', async ev => {
 let descEdit = null;
 function descHtml(a) {
   const d = (S.descs || {})[a.nombre] || '';
-  if (descEdit === a.nombre) return `<div class="row" style="gap:6px;margin-top:4px;flex-wrap:nowrap"><input id="desc-in" type="text" maxlength="80" autocomplete="off" value="${esc(d)}" placeholder="Qué es: top de satén, jean recto, sandalia…" style="min-width:230px"><button type="button" class="btn small primary" id="desc-ok">Guardar</button><button type="button" class="btn small" id="desc-no">Cancelar</button></div>`;
+  if (descEdit === a.nombre) return `<div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap;max-width:300px"><input id="desc-in" type="text" maxlength="80" autocomplete="off" value="${esc(d)}" placeholder="Qué es: top, jean recto, sandalia…" style="width:100%"><button type="button" class="btn small primary" id="desc-ok">Guardar</button><button type="button" class="btn small" id="desc-no">Cancelar</button></div>`;
   return `<div class="small" style="margin-top:3px">${d ? `<span>${esc(d)}</span> ` : ''}<button type="button" class="btn small" data-desc="${esc(a.nombre)}" style="padding:1px 8px">${d ? 'Cambiar' : 'Agregar descripción'}</button></div>`;
 }
 async function guardarDesc() {
