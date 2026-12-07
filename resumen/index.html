@@ -421,6 +421,7 @@ async function cargar() {
   x.bancoMes = cfg.banco_mes || null;
   x.liaRedes = Array.isArray(cfg.lia_redes) ? cfg.lia_redes : null;
   x.sinCom = Array.isArray(cfg.lia_sin_comision) ? cfg.lia_sin_comision.map(String) : [];
+  x.claveSC = !!cfg.clave_sin_comision;
   const bi = info[0] || {};
   BANCO = {banco: bi.banco || '', cuenta: bi.cuenta || '', desde: bi.desde || d2s(HOY), hasta: bi.hasta || d2s(HOY), movs: movs.map(m => ({id: m.id, cta: m.cuenta || 'CC', f: m.fecha, d: m.descr, o: m.original, m: nn(m.monto), c: m.cat, s: m.saldo == null ? NaN : nn(m.saldo), ref: m.ref || '', en: m.creado_en || ''})).sort((a, b) => a.f < b.f ? -1 : a.f > b.f ? 1 : 0)};
   movs.forEach(m => { if (m.clasif) x.banco[m.id] = m.clasif; });
@@ -441,6 +442,7 @@ function aviso(txt, malo) {
 function textoError(e) {
   const m = String((e && (e.message || e.details)) || e || '');
   if (m.includes('SIN_MOTIVO_ANULACION')) return 'Escribí por qué se anula la venta.';
+  if (m.includes('CLAVE_CORTA')) return 'El código tiene que tener al menos 4 números.';
   if (m.includes('SOLO_SU_VENTA_DE_HOY')) return 'Sólo podés corregir tus ventas de hoy. Para otra, avisale a Analía.';
   if (m.includes('CAJA_CERRADA')) return 'La planilla de ese día ya está cerrada: avisale a Analía.';
   if (m.includes('SOLO_ADMIN')) return 'Sólo Analía puede anular ventas.';
@@ -742,7 +744,9 @@ function renderResultados() {
       <div class="talles">${arts.map(x => { const enCarrito = carrito.filter(c => c.cod === x.cod && !c.reserva && !c.dev).length, res = reservadas(x.cod); const quedan = x.stock - res - enCarrito; return `<button type="button" class="talle" data-add="${x.cod}" ${quedan <= 0 ? 'disabled' : ''} aria-label="Agregar talle ${esc(x.talle)}"><b>${esc(x.talle)}</b><small>${quedan <= 0 ? (res ? 'reservado' : 'sin stock') : quedan + ' en stock'}${res && quedan > 0 ? ' · ' + res + ' reserv.' : ''}</small></button>`; }).join('')}</div></div></div>`;
   }).join('');
 }
+let claveVis = false, claveSin = '';
 function renderCarrito() {
+  if (!carrito.length) { claveVis = false; claveSin = ''; }
   const box = $('#carrito'); if (!box) return;
   if (ultimo) {
     box.innerHTML = ultimo; return;
@@ -774,7 +778,7 @@ function renderCarrito() {
     ${pago.comp === 'A' ? `<div class="field"><label for="cuit">CUIT del cliente</label><input id="cuit" type="text" inputmode="numeric" value="${esc(pago.cuit)}" placeholder="11 números"></div>` : ''}
     ${pago.comp === 'I' ? '<p class="small muted">El movimiento interno descuenta el stock y suma en los números del local, pero no pasa por ARCA.</p>' : '<p class="small muted">Por ahora la factura se sigue haciendo como siempre. Cuando conectemos ARCA, va a salir desde acá.</p>'}
     ${hayDesc ? `<div class="field"><label for="motivo">Motivo del descuento</label><input id="motivo" type="text" autocomplete="off" value="${esc(pago.motivo)}" placeholder="Por ejemplo: cliente frecuente, tiene una falla"><span class="small muted">${ROL === 'analia' ? 'Queda anotado en Caja.' : 'Analía lo ve en Caja.'}</span></div>` : ''}
-    <div class="spread"><div>${pago.cambio ? (total < -0.5 ? `<div class="label">Le queda a favor</div><div class="big num">${fmt(-total)}</div>` : `<div class="label">Paga la diferencia</div><div class="big num">${fmt(total)}</div>`) : `<div class="label">Total</div><div class="big num">${fmt(total)}</div>`}</div>
+    <div class="spread"><div>${pago.cambio ? (total < -0.5 ? `<div class="label">Le queda a favor</div><div class="big num">${fmt(-total)}</div>` : `<div class="label">Paga la diferencia</div><div class="big num">${fmt(total)}</div>`) : `<div class="label" id="total-lbl">Total</div><div class="big num">${fmt(total)}</div>${claveVis ? `<input id="clave-sc" type="password" inputmode="numeric" autocomplete="off" value="${esc(claveSin)}" placeholder="Código" style="max-width:120px;margin-top:6px">` : ''}`}</div>
     <div class="row"><button type="button" class="btn" id="cancelar-venta">Cancelar</button>${carrito.some(c => c.reserva) || pago.cambio ? '' : '<button type="button" class="btn" id="reservar">Reservar</button>'}<button type="button" class="btn primary" id="confirmar" ${listo ? '' : 'disabled'}>${pago.cambio ? 'Confirmar cambio' : 'Confirmar venta'}</button></div></div>`;
 }
 // Descuento: se cobra menos que la lista (o que el precio de efectivo, si paga en efectivo).
@@ -808,10 +812,20 @@ async function confirmarVenta() {
   if (comp === 'A') v.cuit = pago.cuit.trim();
   if (carrito.some(enDescuento) && pago.motivo.trim()) v.motivo = pago.motivo.trim();
   const cl = datosClienta(); if (!v.cliente && cl.nombre && !esLia(cl.nombre)) v.cliente = cl.nombre;
+  const clave = claveVis ? claveSin.trim() : '';
+  if (clave) {
+    const r = await db.rpc('clave_sin_comision_ok', {p_clave: clave});
+    if (r.error || r.data !== true) { vendiendo = false; claveSin = ''; aviso(r.error ? 'No se pudo revisar el código. Volvé a intentar.' : 'Código incorrecto.', true); renderCarrito(); const i = $('#clave-sc'); if (i) i.focus(); return; }
+  }
   const b = $('#confirmar'); if (b) { b.disabled = true; b.textContent = 'Guardando…'; }
   let fila;
   try { fila = await grabar(db.from('ventas').insert(v).select('nro').single()); } catch (e) { vendiendo = false; return; }
   v.nro = fila.nro; v.en = new Date().toISOString();
+  if (clave) {
+    claveVis = false; claveSin = '';
+    const r = await db.rpc('venta_sin_comision', {p_id: v.id, p_clave: clave});
+    if (!r.error && ROL === 'analia') S.sinCom = [...(S.sinCom || []), String(v.id)];
+  }
   items.forEach(i => { S.arts[i.cod].stock -= i.cant; });
   S.ventas.push(v);
   if (v.cliente && v.medio === 'cuenta') {
@@ -2471,6 +2485,11 @@ function vLia() {
     <div class="field"><label for="lia-monto">Monto</label><input id="lia-monto" type="text" inputmode="decimal" autocomplete="off" data-monto></div>
     <div class="field" style="align-self:end"><button type="button" class="btn primary" id="lia-otro-ok">Anotar</button></div></div>
     <p class="small muted">Queda en los movimientos con la fecha de hoy. El bono extra también se suma a los gastos del mes.</p></section>
+  <section class="card"><h3>Tus ventas no suman comisión</h3>
+    <p>Cuando vendas vos en la compu de ventas (aunque esté abierta como Lia): antes de confirmar, tocá la palabra <b>Total</b>, poné tu código en el casillero que aparece y confirmá como siempre. Esa venta no le suma comisión a Lia, y ella no ve ninguna marca. Si el código está mal, la venta no se guarda y te avisa. Después, en tu Caja del día, esa venta aparece con el «1 %» tachado.</p>
+    <div class="fields"><div class="field"><label for="lia-clave">${S.claveSC ? 'Cambiar tu código' : 'Elegí tu código'}</label><input id="lia-clave" type="password" inputmode="numeric" autocomplete="new-password" placeholder="Al menos 4 números"></div>
+    <div class="field" style="align-self:end"><button type="button" class="btn" id="lia-clave-ok">Guardar código</button></div></div>
+    <p class="small muted">${S.claveSC ? 'Ya tenés un código guardado.' : 'Todavía no elegiste el código.'} Se guarda cifrado: ni Lia ni el sistema lo pueden ver. Si te lo olvidás, elegí uno nuevo acá.</p></section>
   <section class="card"><h3>Bono por las redes</h3>
     <p>Hoy es de <b class="num">${fmt(bonoDe(d2s(HOY).slice(0, 7)))}</b> por mes. Entra a favor el 1 de cada mes.</p>
     <div class="fields"><div class="field"><label for="lia-redes">Nuevo monto</label><input id="lia-redes" type="text" inputmode="decimal" autocomplete="off" data-monto></div>
@@ -2502,6 +2521,18 @@ document.addEventListener('click', async ev => {
   const id = String(b.dataset.sincom), previo = S.sinCom || [], marcar = !previo.includes(id);
   S.sinCom = marcar ? [...previo, id] : previo.filter(x => x !== id); render();
   try { await grabar(db.from('config').upsert({clave: 'lia_sin_comision', valor: S.sinCom}, {onConflict: 'clave'})); aviso(marcar ? 'Listo: esa venta es tuya y no suma a la comisión de Lia.' : 'Listo: esa venta vuelve a sumar a la comisión de Lia.'); } catch (e) { S.sinCom = previo; render(); }
+});
+document.addEventListener('click', ev => {
+  const t = ev.target.closest && ev.target.closest('#total-lbl'); if (!t) return;
+  claveVis = !claveVis; if (!claveVis) claveSin = ''; renderCarrito(); const i = $('#clave-sc'); if (i) i.focus();
+});
+document.addEventListener('input', ev => { if (ev.target && ev.target.id === 'clave-sc') claveSin = ev.target.value; });
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest && ev.target.closest('#lia-clave-ok'); if (!b || ROL !== 'analia') return;
+  const c = $('#lia-clave').value.trim();
+  if (c.length < 4) { aviso('El código tiene que tener al menos 4 números.', true); $('#lia-clave').focus(); return; }
+  b.disabled = true;
+  try { await grabar(db.rpc('cambiar_clave_sin_comision', {p_clave: c})); S.claveSC = true; render(); aviso('Listo: tu código quedó guardado. No se lo pases a nadie.'); } catch (e) { b.disabled = false; }
 });
 function liaExtra(k) {
   const ext = bonosExtra(k);
