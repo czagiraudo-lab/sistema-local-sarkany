@@ -418,8 +418,9 @@ async function cargar() {
   const cfg = Object.fromEntries(config.map(c => [c.clave, c.valor]));
   x.empleadaCosto = Number(cfg.empleadaCosto || 0);
   x.backup = cfg.ultimo_backup || null;
+  x.bancoMes = cfg.banco_mes || null;
   const bi = info[0] || {};
-  BANCO = {banco: bi.banco || '', cuenta: bi.cuenta || '', desde: bi.desde || d2s(HOY), hasta: bi.hasta || d2s(HOY), movs: movs.map(m => ({id: m.id, cta: m.cuenta || 'CC', f: m.fecha, d: m.descr, o: m.original, m: nn(m.monto), c: m.cat, s: m.saldo == null ? NaN : nn(m.saldo), ref: m.ref || ''})).sort((a, b) => a.f < b.f ? -1 : a.f > b.f ? 1 : 0)};
+  BANCO = {banco: bi.banco || '', cuenta: bi.cuenta || '', desde: bi.desde || d2s(HOY), hasta: bi.hasta || d2s(HOY), movs: movs.map(m => ({id: m.id, cta: m.cuenta || 'CC', f: m.fecha, d: m.descr, o: m.original, m: nn(m.monto), c: m.cat, s: m.saldo == null ? NaN : nn(m.saldo), ref: m.ref || '', en: m.creado_en || ''})).sort((a, b) => a.f < b.f ? -1 : a.f > b.f ? 1 : 0)};
   movs.forEach(m => { if (m.clasif) x.banco[m.id] = m.clasif; });
   try { const w = await traerTodo('web_precios'); x.web = Object.fromEntries(w.map(r => [r.ref, {lista: nn(r.lista), precio: nn(r.precio), link: r.link, f: r.actualizado, t: r.tienda}])); } catch (e) { x.web = {}; }
   try { const pw = await traerTodo('web_promos'); x.promosWeb = Object.fromEntries(pw.filter(p => Date.now() - new Date(p.actualizado).getTime() < 3 * 864e5).map(p => [p.tienda, {cuotas: p.cuotas, tr: nn(p.transf_pct), texto: p.texto}])); } catch (e) { x.promosWeb = {}; }
@@ -537,7 +538,48 @@ function lineaBackup() {
   const x = infoBackup(); if (!x || !x.b.ok || x.dias > 4) return '';
   return `<p class="small muted" style="text-align:center;margin-top:14px">Último backup del sistema: ${esc(x.cuando)} · ${esc(String(x.b.mb))} MB, guardado en el servidor de Pablo.</p>`;
 }
-function vInicio() { return avisoBackup() + vInicio0() + lineaBackup(); }
+const FERIADOS_INICIO_MES = ['01-01', '05-01']; // los únicos feriados nacionales fijos que caen a principio de mes
+function primerHabil(anio, mes) { const d = new Date(anio, mes, 1); while (d.getDay() === 0 || d.getDay() === 6 || FERIADOS_INICIO_MES.includes(d2s(d).slice(5))) d.setDate(d.getDate() + 1); return d; }
+function estadoBancoMes() {
+  if (ROL !== 'analia') return null;
+  const ini = new Date(HOY.getFullYear(), HOY.getMonth(), 1), habil = primerHabil(HOY.getFullYear(), HOY.getMonth());
+  if (HOY < habil) return null;
+  const ant = new Date(HOY.getFullYear(), HOY.getMonth() - 1, 1), mesAnt = d2s(ant).slice(0, 7), desde = d2s(ini);
+  const bm = S.bancoMes && S.bancoMes.mes === mesAnt ? S.bancoMes : {}, manual = bm.listo || [], leidos = bm.subido || [];
+  const ctas = Object.keys(CTAS).map(k => ({k, nombre: CTAS[k], manual: manual.includes(k),
+    subido: leidos.includes(k) || BANCO.movs.some(m => m.cta === k && m.f.startsWith(mesAnt) && (m.en || '').slice(0, 10) >= desde)}));
+  return {mesAnt, nombre: MESES[ant.getMonth()], ctas, falta: ctas.filter(c => !c.subido && !c.manual).length};
+}
+function avisoBancoMes() {
+  const e = estadoBancoMes(); if (!e || !e.falta) return '';
+  const como = {CC: 'Excel de movimientos de ' + e.nombre, CA: 'Excel de movimientos de ' + e.nombre, MP: 'resumen de cuenta de ' + e.nombre + ' (PDF)'};
+  return `<section class="card" style="border:2px solid #1E6A54"><div class="spread"><h3>Bajá los movimientos de ${esc(e.nombre)}</h3><span class="pill">Primer día hábil del mes</span></div>
+    <p class="muted">Una vez por mes, bajá todos los movimientos del mes que terminó y soltalos en Banco. Así ${esc(e.nombre)} queda completo y la temporada da bien.</p>
+    <div class="tablewrap"><table><tbody>${e.ctas.map(c => `<tr><td><b>${esc(c.nombre)}</b><div class="small muted">${esc(como[c.k])}</div></td>
+      <td>${c.subido ? '<span class="pill">✓ Ya está</span>' : c.manual ? '<span class="pill gray">No hubo movimientos</span>' : '<span class="pill gray">Falta</span>'}</td>
+      <td style="text-align:right">${c.subido ? '' : c.manual ? `<button type="button" class="btn small" data-bm-nada="${c.k}">Deshacer</button>` : `<button type="button" class="btn small primary" data-bm-ir="${c.k}">Subirlo</button> <button type="button" class="btn small" data-bm-nada="${c.k}">No hubo movimientos</button>`}</td></tr>`).join('')}</tbody></table></div>
+    <p class="small muted">Se tilda solo cuando subís el archivo. Cuando estén las tres, este aviso desaparece hasta el mes que viene.</p></section>`;
+}
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest && ev.target.closest('[data-bm-ir],[data-bm-nada]'); if (!b) return;
+  if (b.dataset.bmIr) { bancoCta = b.dataset.bmIr; location.hash = 'banco'; render(); return; }
+  const e = estadoBancoMes(); if (!e) return;
+  const k = b.dataset.bmNada, bm = S.bancoMes && S.bancoMes.mes === e.mesAnt ? S.bancoMes : {}, listo = new Set(bm.listo || []);
+  if (listo.has(k)) listo.delete(k); else listo.add(k);
+  guardarBancoMes({mes: e.mesAnt, listo: [...listo], subido: bm.subido || []});
+});
+async function guardarBancoMes(nuevo) {
+  const previo = S.bancoMes; S.bancoMes = nuevo; render();
+  try { await grabar(db.from('config').upsert({clave: 'banco_mes', valor: nuevo}, {onConflict: 'clave'})); } catch (err) { S.bancoMes = previo; render(); }
+}
+// Si el archivo que sube trae movimientos del mes que terminó, esa cuenta queda hecha aunque todos ya estuvieran cargados.
+function marcarBancoMes(leidos) {
+  const e = estadoBancoMes(); if (!e) return;
+  const ks = e.ctas.filter(c => !c.subido && leidos.some(m => m.cta === c.k && String(m.f).startsWith(e.mesAnt))).map(c => c.k); if (!ks.length) return;
+  const bm = S.bancoMes && S.bancoMes.mes === e.mesAnt ? S.bancoMes : {};
+  guardarBancoMes({mes: e.mesAnt, listo: (bm.listo || []).filter(k => !ks.includes(k)), subido: [...new Set([...(bm.subido || []), ...ks])]});
+}
+function vInicio() { return avisoBancoMes() + avisoBackup() + vInicio0() + lineaBackup(); }
 function vInicio0() {
   const ventasHoy = S.ventas.filter(v => v.fecha === d2s(HOY) && esVentaReal(v));
   const totHoy = ventasHoy.reduce((s, v) => s + totalVenta(v), 0);
@@ -1666,6 +1708,7 @@ async function subirExtractos(files) {
   const ids = new Set(BANCO.movs.map(m => m.id)), ya = new Set(BANCO.movs.map(clave).filter(Boolean));
   const filas = nuevos.filter(m => { const k = clave(m); if (ids.has(m.id) || (k && ya.has(k))) return false; ids.add(m.id); if (k) ya.add(k); return true; });
   marcarVentasMP(filas);
+  marcarBancoMes(nuevos);
   if (filas.length) {
     try { await grabar(db.from('banco_movs').upsert(filas.map(m => ({id: m.id, cuenta: m.cta, fecha: m.f, descr: m.d, original: m.o, monto: m.m, cat: m.c, saldo: isNaN(m.s) ? null : m.s, ref: m.ref || null})), {onConflict: 'id', ignoreDuplicates: true})); } catch (e) { return; }
     bancoCta = filas[0].cta;
