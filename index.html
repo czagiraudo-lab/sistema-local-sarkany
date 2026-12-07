@@ -404,7 +404,7 @@ async function cargar() {
   const x = {v: 1, arts: {}, ventas: [], cierres: {}, retiros: [], usos: [], gastos: [], fijos: [], recibos: [], facturas: [], echeqs: [], ctas: {clientes: {}, empleada: [], analia: [], emilio: []}, banco: {}};
   arts.forEach(a => { x.arts[a.cod] = {cod: a.cod, grupo: a.grupo, rubro: a.rubro, nombre: a.nombre, color: a.color || '', talle: a.talle || '', temp: a.temp || '', precio: nn(a.precio), ef: nn(a.ef), stock: a.stock, lista: nn(a.lista), costo: nn(a.costo), costoEst: a.costo_est, base: a.base, compradas: a.compradas, ingreso: a.ingreso, foto: a.foto, obs: a.obs || [], hoja: a.hoja, sk: a.sk, controlado: a.controlado || ''}; });
   x.anuladas = ventas.filter(v => v.anulada_en).map(v => ({id: v.id, nro: v.nro, fecha: v.fecha, hora: v.hora, vendio: v.vendio, items: v.items || [], en: v.anulada_en, por: v.anulada_por, motivo: v.anulada_motivo}));
-  x.ventas = ventas.filter(v => !v.anulada_en).map(v => ({id: v.id, fecha: v.fecha, hora: v.hora, items: (v.items || []).map(i => ({cod: i.cod, cant: Number(i.cant || 1), precio: Number(i.precio), lista: i.lista == null ? null : Number(i.lista), ef: i.ef == null ? null : Number(i.ef), desc: i.desc || '', costo: i.costo == null ? null : Number(i.costo), temp: i.temp == null ? null : i.temp})), medio: v.medio, cuotas: v.cuotas, comp: v.comp, nro: v.nro, vendio: v.vendio, cliente: v.cliente, motivo: v.motivo || '', tarjeta: v.tarjeta || '', cupon: v.cupon || '', en: v.creado_en || '', hist: !!v.hist})).filter(v => v.items.every(i => x.arts[i.cod] || i.desc));
+  x.ventas = ventas.filter(v => !v.anulada_en).map(v => ({id: v.id, fecha: v.fecha, hora: v.hora, items: (v.items || []).map(i => ({cod: i.cod, cant: Number(i.cant || 1), precio: Number(i.precio), lista: i.lista == null ? null : Number(i.lista), ef: i.ef == null ? null : Number(i.ef), desc: i.desc || '', costo: i.costo == null ? null : Number(i.costo), temp: i.temp == null ? null : i.temp})), medio: v.medio, cuotas: v.cuotas, comp: v.comp, nro: v.nro, vendio: v.vendio, cliente: v.cliente, motivo: v.motivo || '', tarjeta: v.tarjeta || '', cupon: v.cupon || '', en: v.creado_en || '', hist: !!v.hist, por: (v.creado_por || '').toLowerCase(), corr: Array.isArray(v.correcciones) ? v.correcciones : []})).filter(v => v.items.every(i => x.arts[i.cod] || i.desc));
   cierres.forEach(c => { x.cierres[c.fecha] = {posnet: nn(c.posnet), mp: nn(c.mp), efectivo: nn(c.efectivo), transf: nn(c.transf), estado: c.estado}; });
   cuentas.forEach(c => { const m = {id: c.id, fecha: c.fecha, detalle: c.detalle || '', cargo: nn(c.cargo), pago: nn(c.pago)}; if (c.tipo === 'cliente') (x.ctas.clientes[c.cliente] = x.ctas.clientes[c.cliente] || []).push(m); else (x.ctas[c.tipo] = x.ctas[c.tipo] || []).push(m); });
   x.retiros = retiros.map(r => ({id: r.id, fecha: r.fecha, monto: nn(r.monto)}));
@@ -439,6 +439,8 @@ function aviso(txt, malo) {
 function textoError(e) {
   const m = String((e && (e.message || e.details)) || e || '');
   if (m.includes('SIN_MOTIVO_ANULACION')) return 'Escribí por qué se anula la venta.';
+  if (m.includes('SOLO_SU_VENTA_DE_HOY')) return 'Sólo podés corregir tus ventas de hoy. Para otra, avisale a Analía.';
+  if (m.includes('CAJA_CERRADA')) return 'La planilla de ese día ya está cerrada: avisale a Analía.';
   if (m.includes('SOLO_ADMIN')) return 'Sólo Analía puede anular ventas.';
   if (m.includes('YA_ANULADA')) return 'Esa venta ya estaba anulada.';
   if (m.includes('NO_SE_BORRA') || m.includes('NO_SE_MODIFICA')) return 'Las ventas no se borran ni se cambian: se anulan desde Caja.';
@@ -580,7 +582,7 @@ function marcarBancoMes(leidos) {
   const bm = S.bancoMes && S.bancoMes.mes === e.mesAnt ? S.bancoMes : {};
   guardarBancoMes({mes: e.mesAnt, listo: (bm.listo || []).filter(k => !ks.includes(k)), subido: [...new Set([...(bm.subido || []), ...ks])]});
 }
-function vInicio() { return avisoBancoMes() + avisoBackup() + vInicio0() + lineaBackup(); }
+function vInicio() { return avisoBancoMes() + avisoCorrecciones() + avisoBackup() + vInicio0() + lineaBackup(); }
 function vInicio0() {
   const ventasHoy = S.ventas.filter(v => v.fecha === d2s(HOY) && esVentaReal(v));
   const totHoy = ventasHoy.reduce((s, v) => s + totalVenta(v), 0);
@@ -868,7 +870,7 @@ function vCaja() {
   const e = esperado(ventasDia, retirosDia, f), c = S.cierres[f] || {}, yaRetiro = retirosDia.reduce((s, r) => s + r.monto, 0);
   const rs = renglonesCaja(f), totE = rs.reduce((s, x) => s + x.ent, 0), totS = rs.reduce((s, x) => s + x.sal, 0), saldo = totE - totS;
   const conMp = Math.abs(e.mp) >= 1 || (c.mp || 0) !== 0;
-  const renglon = x => { const v = x.venta; return `<tr><td>${esc(x.forma)}</td><td>${esc(x.art)}${x.nota ? `<div class="small muted">${esc(x.nota)}</div>` : ''}</td><td class="num">${x.ent ? fmt(x.ent) : ''}</td><td class="num">${x.sal ? fmt(x.sal) : ''}</td><td class="num">${x.promo ? x.promo + ' %' : ''}</td><td class="num">${fmt(x.tot)}</td>${admin ? `<td>${v && !v.hist && anulando !== v.id ? `<div class="row" style="gap:6px;flex-wrap:nowrap"><button type="button" class="btn small" data-corregir="${esc(v.id)}">Corregir</button><button type="button" class="btn small" data-anular="${esc(v.id)}">Anular</button></div>` : ''}</td>` : ''}</tr>${v && admin && anulando === v.id ? `<tr><td colspan="7"><div class="row"><input id="anular-motivo" type="text" autocomplete="off" placeholder="Por qué se anula, por ejemplo: me equivoqué de talle" style="flex:1;min-width:220px"><button type="button" class="btn primary" id="anular-ok">Anular ${esc(v.nro)}</button><button type="button" class="btn" id="anular-no">No</button></div><p class="small muted">El artículo vuelve al stock. La venta no se borra: queda en «Ventas anuladas» con quién, cuándo y por qué.${v.medio === 'cuenta' ? ' Al cliente se le acredita lo que se le había cargado.' : ''}</p></td></tr>` : ''}`; };
+  const renglon = x => { const v = x.venta; return `<tr><td>${esc(x.forma)}</td><td>${esc(x.art)}${x.nota ? `<div class="small muted">${esc(x.nota)}</div>` : ''}${v && v.corr && v.corr.length ? notaCorr(v) : ''}</td><td class="num">${x.ent ? fmt(x.ent) : ''}</td><td class="num">${x.sal ? fmt(x.sal) : ''}</td><td class="num">${x.promo ? x.promo + ' %' : ''}</td><td class="num">${fmt(x.tot)}</td>${admin ? `<td>${v && !v.hist && anulando !== v.id ? `<div class="row" style="gap:6px;flex-wrap:nowrap"><button type="button" class="btn small" data-corregir="${esc(v.id)}">Corregir</button><button type="button" class="btn small" data-anular="${esc(v.id)}">Anular</button></div>` : ''}</td>` : `<td>${v && puedoCorregir(v) ? `<button type="button" class="btn small" data-corregir="${esc(v.id)}">Corregir</button>` : ''}</td>`}</tr>${v && admin && anulando === v.id ? `<tr><td colspan="7"><div class="row"><input id="anular-motivo" type="text" autocomplete="off" placeholder="Por qué se anula, por ejemplo: me equivoqué de talle" style="flex:1;min-width:220px"><button type="button" class="btn primary" id="anular-ok">Anular ${esc(v.nro)}</button><button type="button" class="btn" id="anular-no">No</button></div><p class="small muted">El artículo vuelve al stock. La venta no se borra: queda en «Ventas anuladas» con quién, cuándo y por qué.${v.medio === 'cuenta' ? ' Al cliente se le acredita lo que se le había cargado.' : ''}</p></td></tr>` : ''}`; };
   const fila = (id, nombre, esp, info) => {
     const val = info === undefined || info === null || info === '' ? '' : Number(info);
     const dif = val === '' ? null : val - esp;
@@ -881,7 +883,7 @@ function vCaja() {
   return `<section class="card"><div class="spread"><h2>Planilla de caja diaria</h2>
       <div class="field" style="max-width:190px"><label for="caja-fecha">Fecha</label><input id="caja-fecha" type="date" max="${d2s(HOY)}" value="${f}"></div></div>
     <p class="small muted">Las ventas aparecen solas cuando se cargan en Vender. Acá abajo cargás sólo lo que no es una venta. Lo más nuevo, arriba.</p>
-    ${rs.length ? `<div class="tablewrap"><table><thead><tr><th>Forma de pago</th><th>Artículo</th><th class="num">Entrada</th><th class="num">Salida</th><th class="num">Promo</th><th class="num">Total</th>${admin ? '<th></th>' : ''}</tr></thead><tbody>
+    ${rs.length ? `<div class="tablewrap"><table><thead><tr><th>Forma de pago</th><th>Artículo</th><th class="num">Entrada</th><th class="num">Salida</th><th class="num">Promo</th><th class="num">Total</th><th></th></tr></thead><tbody>
       ${rs.slice().reverse().map(renglon).join('')}
     </tbody></table></div>` : '<p class="empty">Todavía no hay nada cargado este día.</p>'}
     <h3>Cargar algo que no es una venta</h3>
@@ -918,7 +920,7 @@ function vCaja() {
     ${yaRetiro ? `<div class="note">Analía retiró ${fmt(yaRetiro)} y quedaron ${fmt(FONDO)} de cambio para el día siguiente. </div>`
       : admin && c.estado && c.efectivo > FONDO ? `<div class="row"><button type="button" class="btn" id="retiro">Retirar ${fmt(c.efectivo - FONDO)} y dejar ${fmt(FONDO)}</button><span class="small muted">Es la plata que te llevás del local.</span></div>` : ''}
   </section>
-  ${admin ? vDescuentos() + vAnuladas() + modalCorregir() : ''}
+  ${admin ? vDescuentos() + vAnuladas() : ''}${modalCorregir()}
   <section class="card"><h3>Últimos cierres</h3><div class="tablewrap"><table><thead><tr><th>Día</th><th class="num">Cupones</th><th class="num">Transferencias</th><th class="num">Mercado Pago</th><th class="num">Efectivo contado</th><th class="num">Retirado</th><th>Estado</th></tr></thead><tbody>
     ${hist.map(([d, x]) => `<tr><td>${DIAS[s2d(d).getDay()]} ${fechaCorta(d)}</td><td class="num">${fmt(x.posnet || 0)}</td><td class="num">${fmt(x.transf || 0)}</td><td class="num">${fmt(x.mp || 0)}</td><td class="num">${fmt(x.efectivo || 0)}</td><td class="num">${fmt(S.retiros.filter(r => r.fecha === d).reduce((s, r) => s + r.monto, 0))}</td><td><span class="pill ${x.estado === 'ok' ? '' : 'bad'}">${x.estado === 'ok' ? 'Sin diferencias' : x.estado ? 'Con diferencia' : 'Sin terminar'}</span></td></tr>`).join('')}
   </tbody></table></div></section>`;
@@ -2881,6 +2883,31 @@ async function retiroMerca(quien, cod, precio) {
 }
 // Agrega un movimiento a una cuenta (cliente, empleada o Analía) y lo graba
 function cerrarCta() { ctaCliente = null; corrigiendo = null; render(); }
+// Una vendedora (Lia) sólo corrige sus ventas cargadas hoy y con la planilla abierta; Analía, cualquiera. El servidor controla lo mismo.
+function puedoCorregir(v) {
+  if (!v || v.hist) return false;
+  if (ROL === 'analia') return true;
+  const yo = String((PERFIL && PERFIL.email) || '').toLowerCase();
+  return !!yo && v.por === yo && !!v.en && d2s(new Date(v.en)) === d2s(HOY) && !(S.cierres[v.fecha] && S.cierres[v.fecha].estado);
+}
+function totalItems(items) { return (items || []).reduce((s, i) => s + Number(i.precio || 0) * Number(i.cant || 1), 0); }
+function textoCorr(v, c) {
+  const d = new Date(c.en), antes = c.total_antes != null ? Number(c.total_antes) : totalItems(c.items_antes);
+  return 'Precio corregido por ' + (c.nombre || c.por || 'alguien') + ' el ' + fechaCorta(d2s(d)) + ' a las ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ': antes ' + fmt(antes);
+}
+function notaCorr(v) { return v.corr.map(c => `<div class="small" style="color:var(--warn)">${esc(textoCorr(v, c))}</div>`).join(''); }
+// Inicio de Analía: las correcciones que hizo otra persona en los últimos 3 días.
+function avisoCorrecciones() {
+  if (ROL !== 'analia') return '';
+  const yo = String((PERFIL && PERFIL.email) || '').toLowerCase(), desde = Date.now() - 3 * 86400000;
+  const xs = [];
+  S.ventas.forEach(v => (v.corr || []).forEach(c => { if (String(c.por || '').toLowerCase() !== yo && new Date(c.en).getTime() >= desde) xs.push({v, c}); }));
+  if (!xs.length) return '';
+  xs.sort((a, b) => a.c.en < b.c.en ? 1 : -1);
+  return `<section class="card"><div class="spread"><h3>Precios corregidos en el local</h3><span class="pill gray">Últimos 3 días</span></div>
+    <div class="tablewrap"><table><tbody>${xs.map(({v, c}) => `<tr><td><b>${esc(v.nro)}</b> · ${esc(v.items.map(artPlanilla).join(' / '))}<div class="small muted">${esc(textoCorr(v, c))}</div></td><td class="num">${fmt(totalVenta(v))}</td></tr>`).join('')}</tbody></table></div>
+    <p class="small muted">Lia puede corregir el precio de sus ventas del mismo día. Queda anotado en la planilla de caja de ese día.</p></section>`;
+}
 function modalCorregir() {
   const v = corrigiendo && S.ventas.find(x => x.id === corrigiendo); if (!v) return '';
   const ef = v.medio === 'efectivo' || v.medio === 'transferencia', ref = i => ef && i.ef > 0 ? i.ef : i.lista;
