@@ -433,6 +433,8 @@ async function cargar() {
   try { x.clientas = (await traerTodo('clientas', 'creado_en')).map(c => ({...c, avisos: c.avisos || []})); } catch (e) { x.clientas = []; }
   try { const rv = await traerTodo('reservas', 'creado_en'); x.reservas = rv.filter(r => r.estado === 'activa').map(r => ({id: r.id, cod: r.cod, cliente: r.cliente, fecha: r.fecha, precio: nn(r.precio), detalle: r.detalle || ''})); x.resCanceladas = rv.filter(r => r.estado === 'cancelada').map(r => ({cod: r.cod, cliente: r.cliente, en: r.cerrada_en || '', motivo: r.cerrada_motivo || ''})); } catch (e) { x.reservas = []; x.resCanceladas = []; }
   try { x.controles = admin ? await traerTodo('stock_controles', 'id') : []; } catch (e) { x.controles = []; }
+  try { x.comps = (await traerTodo('comprobantes', 'creado_en')).map(c => ({...c, tipo: Number(c.tipo), pto_vta: Number(c.pto_vta), numero: Number(c.numero)})); } catch (e) { x.comps = []; }
+  if (!ARCA) arcaModo();
   WEBMEMO.clear();
   S = x;
 }
@@ -751,7 +753,7 @@ function renderCarrito() {
   if (!carrito.length) { claveVis = false; claveSin = ''; }
   const box = $('#carrito'); if (!box) return;
   if (ultimo) {
-    box.innerHTML = ultimo; return;
+    box.innerHTML = ultimo; pintarFac(box); return;
   }
   if (!carrito.length && !pago.cambio) { box.innerHTML = cabVenta() + '<p class="empty">Elegí un talle para agregar el artículo a la venta.</p>'; return; }
   const total = carrito.reduce((s, c) => s + (c.dev ? -1 : 1) * Number(c.precio || 0), 0);
@@ -777,8 +779,8 @@ function renderCarrito() {
     ${clientaBox()}
     <div class="field"><span class="label">Día de la venta</span>${seg('dia', [['hoy', 'Hoy'], ['ayer', 'Ayer']])}</div>
     <div class="field"><span class="label">Comprobante</span>${seg('comp', [['B', 'Factura B'], ['A', 'Factura A'], ['I', 'Movimiento interno']])}</div>
-    ${pago.comp === 'A' ? `<div class="field"><label for="cuit">CUIT del cliente</label><input id="cuit" type="text" inputmode="numeric" value="${esc(pago.cuit)}" placeholder="11 números"></div>` : ''}
-    ${pago.comp === 'I' ? '<p class="small muted">El movimiento interno descuenta el stock y suma en los números del local, pero no pasa por ARCA.</p>' : '<p class="small muted">Por ahora la factura se sigue haciendo como siempre. Cuando conectemos ARCA, va a salir desde acá.</p>'}
+    ${datosFactura()}
+    ${pago.comp === 'I' ? '<p class="small muted">El movimiento interno descuenta el stock y suma en los números del local, pero no pasa por ARCA.</p>' : facAviso()}
     ${hayDesc ? `<div class="field"><label for="motivo">Motivo del descuento</label><input id="motivo" type="text" autocomplete="off" value="${esc(pago.motivo)}" placeholder="Por ejemplo: cliente frecuente, tiene una falla"><span class="small muted">${ROL === 'analia' ? 'Queda anotado en Caja.' : 'Analía lo ve en Caja.'}</span></div>` : ''}
     <div class="spread"><div>${pago.cambio ? (total < -0.5 ? `<div class="label">Le queda a favor</div><div class="big num">${fmt(-total)}</div>` : `<div class="label">Paga la diferencia</div><div class="big num">${fmt(total)}</div>`) : `<div class="label" id="total-lbl">Total</div><div class="big num">${fmt(total)}</div>${claveVis ? `<input id="clave-sc" type="password" inputmode="numeric" autocomplete="off" value="${esc(claveSin)}" placeholder="Código" style="max-width:120px;margin-top:6px">` : ''}`}</div>
     <div class="row"><button type="button" class="btn" id="cancelar-venta">Cancelar</button>${carrito.some(c => c.reserva) || pago.cambio ? '' : '<button type="button" class="btn" id="reservar">Reservar</button>'}<button type="button" class="btn primary" id="confirmar" ${listo ? '' : 'disabled'}>${pago.cambio ? 'Confirmar cambio' : 'Confirmar venta'}</button></div></div>`;
@@ -786,7 +788,7 @@ function renderCarrito() {
 // Descuento: se cobra menos que la lista (o que el precio de efectivo, si paga en efectivo).
 const refPrecio = (a, medio) => (medio === 'efectivo' || medio === 'transferencia') && a.ef > 0 ? a.ef : a.precio;
 const enDescuento = c => { if (c.dev) return false; const a = S.arts[c.cod], r = a ? refPrecio(a, pago.medio) : 0; return r > 0 && Number(c.precio) > 0 && Number(c.precio) < r - 0.5; };
-function ventaLista() { if (pago.cambio && (!carrito.some(c => c.dev) || !pago.cliente.trim())) return false; return carrito.every(c => Number(c.precio) > 0) && (pago.comp !== 'A' || pago.cuit.trim().length >= 11) && (pago.medio !== 'cuenta' || pago.cliente.trim()) && (!carrito.some(enDescuento) || pago.motivo.trim().length >= 3); }
+function ventaLista() { if (pago.cambio && (!carrito.some(c => c.dev) || !pago.cliente.trim())) return false; return carrito.every(c => Number(c.precio) > 0) && facLista() && (pago.medio !== 'cuenta' || pago.cliente.trim()) && (!carrito.some(enDescuento) || pago.motivo.trim().length >= 3); }
 function descuentosDe(v) {
   if (v.medio === 'analia' || v.medio === 'empleada') return [];
   return v.items.filter(i => i.lista != null).map(i => { const r = (v.medio === 'efectivo' || v.medio === 'transferencia') && i.ef > 0 ? i.ef : i.lista; return {i, r, d: r - i.precio}; }).filter(x => x.r > 0 && x.d >= 1);
@@ -814,6 +816,7 @@ async function confirmarVenta() {
   if (comp === 'A') v.cuit = pago.cuit.trim();
   if (carrito.some(enDescuento) && pago.motivo.trim()) v.motivo = pago.motivo.trim();
   const cl = datosClienta(); if (!v.cliente && cl.nombre && !esLia(cl.nombre)) v.cliente = cl.nombre;
+  facDatos(v, cl);
   const clave = claveVis ? claveSin.trim() : '';
   if (clave) {
     const r = await db.rpc('clave_sin_comision_ok', {p_clave: clave});
@@ -838,7 +841,7 @@ async function confirmarVenta() {
   if (pagaAhora > 0) { try { await grabar(db.from('caja_movs').insert({fecha: v.fecha, hora: v.hora === '—' ? '' : v.hora, tipo: 'sena', medio: pagaMedio, detalle: 'Paga ' + v.nro, cliente: v.cliente, monto: pagaAhora})); } catch (e) { aviso('La venta se guardó, pero no lo que pagó: cargalo en la planilla de caja.', true); } }
   if (conReserva || pagaAhora > 0) recargar();
   vendiendo = false;
-  const fac = comp === 'I' ? '' : `<div class="note warn">Hacé la factura ${comp} como siempre: todavía no está conectado a ARCA.</div>`;
+  const fac = comp === 'I' ? '' : `<div data-facv="${esc(v.id)}">${facHtml(v)}</div>`;
   let extra = '';
   if (ROL === 'analia') {
     const e = estadoTemporada(), dd = margenVenta(v) / e.gd;
@@ -849,6 +852,7 @@ async function confirmarVenta() {
   { const cg = await guardarClienta(cl); if (cg) ultimo = conSeguir(ultimo, cg); }
   carrito = []; pago = {medio: 'tarjeta', tarjeta: 'Visa', cuotas: 6, cupon: '', comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: '', reservar: false, resCliente: '', sena: '', senaMedio: 'efectivo', pagaAhora: '', pagaMedio: 'efectivo'};
   renderCarrito(); renderResultados();
+  if (comp !== 'I' && arcaReal()) facturarVenta(v.id);
 }
 
 // Renglones que no son ventas: [nombre, +1 entra / -1 sale]
@@ -883,7 +887,8 @@ function renglonesCaja(f) {
   let t = 0; r.forEach(x => { t += x.ent - x.sal; x.tot = t; });
   return r;
 }
-function vCaja() {
+function vCaja() { return vCaja0() + cajaFacturas(); }
+function vCaja0() {
   const f = cajaFecha, admin = ROL === 'analia', ventasDia = S.ventas.filter(v => v.fecha === f), retirosDia = S.retiros.filter(r => r.fecha === f);
   const e = esperado(ventasDia, retirosDia, f), c = S.cierres[f] || {}, yaRetiro = retirosDia.reduce((s, r) => s + r.monto, 0);
   const rs = renglonesCaja(f), totE = rs.reduce((s, x) => s + x.ent, 0), totS = rs.reduce((s, x) => s + x.sal, 0), saldo = totE - totS;
@@ -2561,6 +2566,141 @@ document.addEventListener('keydown', ev => {
   if (!ev.target || ev.target.id !== 'desc-in') return;
   if (ev.key === 'Enter') { ev.preventDefault(); guardarDesc(); } else if (ev.key === 'Escape') { descEdit = null; renderStock(); }
 });
+let ARCA = null;
+const ARCA_EST = {}, FAC_DOC = {};
+async function arcaModo() {
+  try {
+    const {data} = await db.functions.invoke('arca', {body: {accion: 'modo'}});
+    if (data && data.ok) { const antes = ARCA && ARCA.entorno; ARCA = {entorno: data.entorno, admin: !!data.admin}; if (antes !== ARCA.entorno && S && !editando()) render(); }
+  } catch (e) {}
+}
+const arcaReal = () => !!ARCA && ARCA.entorno === 'prod';
+function facAviso() {
+  return arcaReal() ? '<p class="small muted">Al confirmar, la factura se pide sola a ARCA y la imprimís desde acá.</p>' : '<p class="small muted">Por ahora la factura se sigue haciendo como siempre en la página de ARCA.</p>';
+}
+function dniVenta(nombre) { const c = clientaDe(nombre || ''); return String(pago.dni != null ? pago.dni : (c && c.dni) || '').replace(/\D/g, ''); }
+function datosFactura() {
+  if (pago.comp === 'A') {
+    const ci = String(pago.condIva || 1), op = (v, t) => `<button type="button" data-pago="condIva" data-val="${v}" aria-pressed="${ci === String(v)}">${t}</button>`;
+    return `<div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-start">
+      <div class="field" style="flex:1 1 160px"><label for="cuit">CUIT del cliente</label><input id="cuit" type="text" inputmode="numeric" value="${esc(pago.cuit)}" placeholder="11 números"></div>
+      <div class="field" style="flex:2 1 240px"><label for="fac-razon">Razón social</label><input id="fac-razon" type="text" autocomplete="off" value="${esc(pago.razon || '')}" placeholder="Como figura en ARCA"></div></div>
+    <div class="field"><span class="label">El cliente es</span><div class="seg">${op(1, 'Responsable Inscripto')}${op(6, 'Monotributista')}${op(4, 'Exento')}</div></div>
+    <div class="field"><label for="fac-dom">Domicilio del cliente (opcional)</label><input id="fac-dom" type="text" autocomplete="off" value="${esc(pago.domA || '')}"></div>`;
+  }
+  if (pago.comp === 'B') {
+    const c = clientaDe(datosClienta().nombre), val = pago.dni != null ? pago.dni : (c && c.dni) || '';
+    return `<div class="field" style="max-width:300px"><label for="fac-dni">DNI de la clienta</label><input id="fac-dni" type="text" inputmode="numeric" autocomplete="off" value="${esc(val)}" placeholder="Sin puntos"><span class="small muted">Va en la factura con el nombre de la clienta. Si no lo quiere dar, dejalo vacío.</span></div>`;
+  }
+  return '';
+}
+function facLista() {
+  if (pago.comp === 'A') return String(pago.cuit || '').replace(/\D/g, '').length === 11 && String(pago.razon || '').trim().length >= 2;
+  if (pago.comp === 'B') { const d = dniVenta(datosClienta().nombre); return !d || (d.length >= 7 && d.length <= 8); }
+  return true;
+}
+// Lo que la función «arca» necesita para facturar queda grabado en la venta (sirve para volver a intentar desde Caja).
+function facDatos(v, cl) {
+  if (v.comp === 'A') {
+    v.cuit = String(pago.cuit || '').replace(/\D/g, '');
+    v.fac = {receptor: String(pago.razon || '').trim(), cond_iva: Number(pago.condIva || 1)};
+    const d = String(pago.domA || '').trim(); if (d) v.fac.domicilio = d;
+    return;
+  }
+  if (v.comp !== 'B') return;
+  const dni = dniVenta(cl.nombre); if (!dni) return;
+  v.cuit = dni; cl.dni = dni;
+  if (cl.nombre && !esLia(cl.nombre)) v.fac = {receptor: cl.nombre};
+}
+function compDe(id) {
+  const xs = (S.comps || []).filter(c => String(c.venta_id) === String(id) && (c.tipo === 1 || c.tipo === 6));
+  return xs.find(c => c.entorno === 'prod') || (arcaReal() ? null : xs.find(c => c.entorno === 'homo')) || null;
+}
+const nroFac = c => String(c.pto_vta).padStart(5, '0') + '-' + String(c.numero).padStart(8, '0');
+function facHtml(v) {
+  const c = compDe(v.id), est = ARCA_EST[v.id], puede = arcaReal() || (ARCA && ARCA.admin);
+  if (c) return `<div class="note">${c.entorno === 'prod' ? '' : '<span class="pill warn">Prueba, sin validez</span> '}Factura ${c.tipo === 1 ? 'A' : 'B'} <b>${nroFac(c)}</b> · CAE ${esc(c.cae)} <button type="button" class="btn small primary" data-impfac="${esc(c.id)}">Imprimir factura</button></div>`;
+  if (est === 'pidiendo') return '<div class="note">Pidiendo la factura a ARCA…</div>';
+  if (est) return `<div class="note warn">${esc(est)}${puede ? ` <button type="button" class="btn small" data-facturar="${esc(v.id)}">Volver a intentar</button>` : ''}</div>`;
+  if ((s2d(d2s(HOY)) - s2d(v.fecha)) / 864e5 > 5) return '<span class="small muted">Pasaron más de 5 días: ARCA ya no la acepta.</span>';
+  if (arcaReal()) return `<div class="note warn">Esta venta todavía no tiene factura. <button type="button" class="btn small primary" data-facturar="${esc(v.id)}">Facturar</button></div>`;
+  return `<div class="note warn">Hacé la factura ${v.comp} como siempre en la página de ARCA.${ARCA && ARCA.admin ? ` <button type="button" class="btn small" data-facturar="${esc(v.id)}">Probar factura (sin validez)</button>` : ''}</div>`;
+}
+function pintarFac(root) {
+  (root || document).querySelectorAll('[data-facv]').forEach(el => { const v = S.ventas.find(x => String(x.id) === el.dataset.facv); if (v) el.innerHTML = facHtml(v); });
+}
+async function facturarVenta(id) {
+  if (ARCA_EST[id] === 'pidiendo') return;
+  ARCA_EST[id] = 'pidiendo'; pintarFac();
+  let r;
+  try { const res = await db.functions.invoke('arca', {body: {accion: 'facturar', venta_id: id}}); r = res.data || {ok: false, error: textoError(res.error)}; }
+  catch (e) { r = {ok: false, error: textoError(e)}; }
+  if (r.ok) {
+    delete ARCA_EST[id];
+    const c = {...r.comprobante, tipo: Number(r.comprobante.tipo), pto_vta: Number(r.comprobante.pto_vta), numero: Number(r.comprobante.numero)};
+    S.comps = (S.comps || []).filter(x => x.id !== c.id).concat([c]); FAC_DOC[c.id] = r;
+    aviso('Listo: Factura ' + r.letra + ' ' + nroFac(c) + (c.entorno === 'prod' ? '' : ' de prueba') + '. Tocá «Imprimir factura».');
+  } else ARCA_EST[id] = r.error || 'No se pudo pedir la factura.';
+  pintarFac();
+}
+async function imprimirFactura(id) {
+  const w = window.open('', '_blank'); if (!w) { aviso('El navegador no dejó abrir la factura: permití las ventanas emergentes para este sitio.', true); return; }
+  w.document.write('<p style="font-family:sans-serif;margin:40px">Preparando la factura…</p>');
+  let d = FAC_DOC[id];
+  if (!d) { try { d = (await db.functions.invoke('arca', {body: {accion: 'ver', id}})).data; } catch (e) { d = null; } }
+  if (!d || !d.ok) { w.close(); aviso((d && d.error) || 'No se pudo traer la factura. Volvé a intentar.', true); return; }
+  FAC_DOC[id] = d;
+  w.document.open(); w.document.write(htmlFactura(d)); w.document.close();
+}
+// Hoja A4 con el formato de las facturas de Comprobantes en línea.
+function htmlFactura(d) {
+  const c = d.comprobante, e = d.emisor || {}, A = d.letra === 'A', prueba = d.entorno !== 'prod';
+  const n2 = x => Number(x).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  const fch = s => s ? String(s).slice(8, 10) + '/' + String(s).slice(5, 7) + '/' + String(s).slice(0, 4) : '';
+  const cod = {1: '001', 6: '006', 3: '003', 8: '008'}[c.tipo] || '';
+  const condIva = {1: 'IVA Responsable Inscripto', 4: 'IVA Sujeto Exento', 5: 'Consumidor Final', 6: 'Responsable Monotributo'}[c.cond_iva] || '';
+  const docTxt = c.doc_tipo === 80 || c.doc_tipo === '80' ? 'CUIT: ' + esc(c.doc_nro) : c.doc_tipo === 96 || c.doc_tipo === '96' ? 'DNI: ' + esc(c.doc_nro) : '';
+  const filas = (c.items || []).map(i => { const pu = A ? i.precio / 1.21 : Number(i.precio); return `<tr><td>${esc(i.cod)}</td><td>${esc(i.desc)}</td><td class="n">${n2(i.cant)}</td><td>unidades</td><td class="n">${n2(pu)}</td><td class="n">${n2(pu * i.cant)}</td></tr>`; }).join('');
+  const totales = A
+    ? `<tr><td>Importe Neto Gravado: $</td><td class="n">${n2(c.neto)}</td></tr><tr><td>IVA 21%: $</td><td class="n">${n2(c.iva)}</td></tr><tr><td><b>Importe Total: $</b></td><td class="n"><b>${n2(c.total)}</b></td></tr>`
+    : `<tr><td>Subtotal: $</td><td class="n">${n2(c.total)}</td></tr><tr><td>Importe Otros Tributos: $</td><td class="n">0,00</td></tr><tr><td><b>Importe Total: $</b></td><td class="n"><b>${n2(c.total)}</b></td></tr>`;
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Factura ${d.letra} ${nroFac(c)}</title><style>
+  @page{size:A4;margin:12mm}body{font-family:Helvetica,Arial,sans-serif;color:#111;font-size:12px;margin:0}
+  .hoja{max-width:186mm;margin:0 auto;position:relative}.orig{text-align:center;font-weight:700;border:1px solid #111;padding:4px;letter-spacing:2px}
+  .cab{display:grid;grid-template-columns:1fr 70px 1fr;border:1px solid #111;border-top:0}.cab>div{padding:8px 10px}.cab h1{font-size:20px;margin:0 0 8px}
+  .letra{border-left:1px solid #111;border-right:1px solid #111;text-align:center;padding:4px 0 0!important}.letra b{display:block;font-size:34px;line-height:1;border:1px solid #111;width:46px;margin:0 auto;padding:4px 0}.letra small{font-size:10px}
+  .der h1{letter-spacing:2px}p{margin:3px 0}.rec{border:1px solid #111;border-top:0;padding:8px 10px;display:grid;grid-template-columns:1fr 1.6fr;gap:3px 16px}
+  table.it{width:100%;border-collapse:collapse;margin-top:8px}table.it th{background:#ddd;border:1px solid #111;padding:4px;font-size:11px;text-align:left}table.it td{padding:4px;border-bottom:1px solid #ddd;vertical-align:top}
+  .n{text-align:right;white-space:nowrap}.tot{display:flex;justify-content:flex-end;margin-top:10px}.tot table td{padding:3px 6px;font-size:13px}
+  .transp{border:1px solid #111;padding:6px 10px;margin-top:10px;font-size:11px}.pie{display:flex;gap:16px;align-items:center;margin-top:18px;border-top:1px solid #111;padding-top:10px}
+  .pie svg{width:110px;height:110px}.pie .cae{margin-left:auto;text-align:right;font-size:13px}.marca{position:absolute;top:38%;left:0;right:0;text-align:center;font-size:44px;font-weight:800;color:rgba(200,0,0,.18);transform:rotate(-24deg);pointer-events:none}
+  .bot{text-align:center;margin:14px}@media print{.bot{display:none}}</style></head><body><div class="hoja">
+  <div class="bot"><button onclick="print()" style="font-size:16px;padding:8px 22px">Imprimir</button></div>
+  ${prueba ? '<div class="marca">PRUEBA · SIN VALIDEZ FISCAL</div>' : ''}
+  <div class="orig">ORIGINAL</div>
+  <div class="cab"><div><h1>${esc(e.razon || '')}</h1><p><b>Razón Social:</b> ${esc(e.razon || '')}</p><p><b>Domicilio Comercial:</b> ${esc(e.domicilio || '')}</p><p><b>Condición frente al IVA:</b> ${esc(e.iva || '')}</p></div>
+    <div class="letra"><b>${esc(d.letra)}</b><small>COD. ${cod}</small></div>
+    <div class="der"><h1>FACTURA</h1><p><b>Punto de Venta:</b> ${String(c.pto_vta).padStart(5, '0')} &nbsp; <b>Comp. Nro:</b> ${String(c.numero).padStart(8, '0')}</p><p><b>Fecha de Emisión:</b> ${fch(c.fecha)}</p>
+      <p><b>CUIT:</b> ${esc(e.cuit || '')}</p><p><b>Ingresos Brutos:</b> ${esc(e.iibb || '')}</p><p><b>Fecha de Inicio de Actividades:</b> ${esc(e.inicio || '')}</p></div></div>
+  <div class="rec"><p>${docTxt || '&nbsp;'}</p><p><b>Apellido y Nombre / Razón Social:</b> ${esc(c.receptor || '')}</p>
+    <p><b>Condición frente al IVA:</b> ${condIva}</p><p><b>Domicilio:</b> ${esc(c.domicilio || '')}</p><p><b>Condición de venta:</b> ${esc(d.condVenta || '')}</p></div>
+  <table class="it"><thead><tr><th>Código</th><th>Producto / Servicio</th><th class="n">Cantidad</th><th>U. Medida</th><th class="n">Precio Unit.</th><th class="n">Subtotal</th></tr></thead><tbody>${filas}</tbody></table>
+  <div class="tot"><table>${totales}</table></div>
+  ${A ? '' : `<div class="transp"><b>Régimen de Transparencia Fiscal al Consumidor (Ley 27.743)</b><br>IVA Contenido: $ ${n2(c.iva)}</div>`}
+  <div class="pie">${d.qr || ''}<div><b>Comprobante Autorizado</b><br><span style="font-size:10px">Esta Agencia no se responsabiliza por los datos ingresados en el detalle de la operación</span></div>
+    <div class="cae"><p><b>CAE N°:</b> ${esc(c.cae)}</p><p><b>Fecha de Vto. de CAE:</b> ${fch(c.cae_vto)}</p></div></div>
+  </div></body></html>`;
+}
+function cajaFacturas() {
+  if (!(arcaReal() || (ARCA && ARCA.admin && ROL === 'analia'))) return '';
+  const vs = S.ventas.filter(v => v.fecha === cajaFecha && (v.comp === 'A' || v.comp === 'B')).sort((a, b) => (a.en || a.hora || '') < (b.en || b.hora || '') ? 1 : -1);
+  return `<section class="card"><div class="spread"><h3>Facturas de ARCA</h3>${arcaReal() ? '' : '<span class="pill warn">En prueba: no tienen validez</span>'}</div>
+    ${vs.length ? `<div class="tablewrap"><table><thead><tr><th>Venta</th><th>Clienta</th><th class="num">Total</th><th>Factura</th></tr></thead><tbody>${vs.map(v => `<tr><td>${esc(v.nro || '')}<div class="small muted">${esc(v.hora || '')}</div></td><td>${esc(v.cliente || '')}</td><td class="num">${fmt(totalVenta(v))}</td><td data-facv="${esc(v.id)}">${facHtml(v)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Ese día no hubo ventas con factura.</p>'}</section>`;
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('[data-facturar], [data-impfac]'); if (!b) return;
+  if (b.dataset.facturar) facturarVenta(b.dataset.facturar); else imprimirFactura(b.dataset.impfac);
+});
 function liaExtra(k) {
   const ext = bonosExtra(k);
   if (k < LIA.desde) return {com: 0, bono: 0, extra: ext, total: ext, est: false, vend: 0};
@@ -2611,11 +2751,11 @@ async function guardarClienta(cl) {
   const ex = clientaDe(cl.nombre);
   try {
     if (ex) {
-      const upd = {}; if (cl.ig && cl.ig !== ex.instagram) { upd.instagram = cl.ig; upd.seguida_en = null; } if (cl.wa && cl.wa !== ex.whatsapp) upd.whatsapp = cl.wa;
+      const upd = {}; if (cl.ig && cl.ig !== ex.instagram) { upd.instagram = cl.ig; upd.seguida_en = null; } if (cl.wa && cl.wa !== ex.whatsapp) upd.whatsapp = cl.wa; if (cl.dni && cl.dni !== ex.dni) upd.dni = cl.dni;
       if (Object.keys(upd).length) { await grabar(db.from('clientas').update(upd).eq('id', ex.id)); Object.assign(ex, upd); }
       return ex;
     }
-    const r = await grabar(db.from('clientas').insert({nombre: cl.nombre, instagram: cl.ig || null, whatsapp: cl.wa || null, creado_por: PERFIL.nombre}).select('*').single());
+    const r = await grabar(db.from('clientas').insert({nombre: cl.nombre, instagram: cl.ig || null, whatsapp: cl.wa || null, dni: cl.dni || null, creado_por: PERFIL.nombre}).select('*').single());
     r.avisos = r.avisos || []; (S.clientas = S.clientas || []).push(r); return r;
   } catch (e) { return null; }
 }
@@ -3352,6 +3492,7 @@ document.addEventListener('input', ev => {
   if (t.id === 'buscar') { renderResultados(); return; }
   if (t.dataset.precio !== undefined) { carrito[Number(t.dataset.precio)].precio = isNaN(num(t.value)) ? '' : num(t.value); const b = $('#confirmar'); if (b) b.disabled = !ventaLista(); return; }
   if (t.id === 'motivo') { pago.motivo = t.value; const b = $('#confirmar'); if (b) b.disabled = !ventaLista(); return; }
+  if (t.id === 'fac-dni' || t.id === 'fac-razon' || t.id === 'fac-dom') { pago[{'fac-dni': 'dni', 'fac-razon': 'razon', 'fac-dom': 'domA'}[t.id]] = t.value; const b = $('#confirmar'); if (b) b.disabled = !ventaLista(); return; }
   if (t.id === 'cuit') { pago.cuit = t.value; const b = $('#confirmar'); if (b) b.disabled = !ventaLista(); return; }
   if (t.id === 'cupon') { pago.cupon = t.value; return; }
   if (t.id === 'res-cliente') { pago.resCliente = t.value; return; }
