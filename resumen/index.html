@@ -419,6 +419,7 @@ async function cargar() {
   x.empleadaCosto = Number(cfg.empleadaCosto || 0);
   x.backup = cfg.ultimo_backup || null;
   x.bancoMes = cfg.banco_mes || null;
+  x.liaRedes = Array.isArray(cfg.lia_redes) ? cfg.lia_redes : null;
   const bi = info[0] || {};
   BANCO = {banco: bi.banco || '', cuenta: bi.cuenta || '', desde: bi.desde || d2s(HOY), hasta: bi.hasta || d2s(HOY), movs: movs.map(m => ({id: m.id, cta: m.cuenta || 'CC', f: m.fecha, d: m.descr, o: m.original, m: nn(m.monto), c: m.cat, s: m.saldo == null ? NaN : nn(m.saldo), ref: m.ref || '', en: m.creado_en || ''})).sort((a, b) => a.f < b.f ? -1 : a.f > b.f ? 1 : 0)};
   movs.forEach(m => { if (m.clasif) x.banco[m.id] = m.clasif; });
@@ -2425,7 +2426,11 @@ document.addEventListener('change', ev => { if (ev.target && ev.target.id === 'd
 //      y el bono de $ 100.000 por las redes, desde diciembre 2026, y los cobra llevándose productos al precio que decide Analía.
 //      Se calculan solos con las ventas (no se graban): si se anula una venta, la comisión se corrige sola. Están en el saldo desde el día 1
 //      (Pablo, 4/12): el bono entero el 1 de cada mes y la comisión del mes en curso hasta hoy, que va sumando con cada venta.
-const LIA = {desde: '2026-12', comision: 0.01, bono: 100000};
+const LIA = {desde: '2026-12', comision: 0.01, bono: 100000, redesEnCuentaDesde: '2027-01'}; // el bono de redes de diciembre 2026 se pagó aparte
+// Monto del bono por las redes en el mes m: el último cambio con «desde» <= m (Analía lo cambia en Cuentas › Lia).
+function bonoDe(m) { const xs = (S.liaRedes || [{desde: LIA.desde, monto: LIA.bono}]).filter(r => r.desde <= m).sort((a, b) => a.desde < b.desde ? -1 : 1); return xs.length ? Number(xs[xs.length - 1].monto) || 0 : 0; }
+const bonoEnCuenta = m => m >= LIA.redesEnCuentaDesde ? bonoDe(m) : 0;
+const bonosExtra = k => (S.ctas.empleada || []).filter(m => String(m.detalle || '').startsWith('Bono extra') && String(m.fecha).startsWith(k)).reduce((s, m) => s + Number(m.pago || 0), 0);
 const MESES_N = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 function ventasDelMes(m) { return S.ventas.filter(v => v.fecha.startsWith(m) && v.medio !== 'analia' && v.medio !== 'empleada').reduce((s, v) => s + totalVenta(v), 0); }
 function liaMeses() {
@@ -2438,8 +2443,8 @@ function liaMeses() {
 }
 function movsLia() {
   const ganados = liaMeses().flatMap(x => [
-    {fecha: x.ini, detalle: `Bono por las redes de ${x.nombre}`, cargo: 0, pago: LIA.bono},
-    {fecha: x.cerrado ? x.fin : d2s(HOY), detalle: x.cerrado ? `Comisión de ${x.nombre}: 1 % de ${fmt(x.vend)} vendidos` : `Comisión de ${x.nombre} hasta hoy: 1 % de ${fmt(x.vend)} vendidos (sigue sumando con cada venta)`, cargo: 0, pago: x.com}].filter(m => m.pago > 0));
+    {fecha: x.ini, detalle: `Bono por las redes de ${x.nombre}`, cargo: 0, pago: bonoEnCuenta(x.m), info: !bonoEnCuenta(x.m) && bonoDe(x.m) > 0},
+    {fecha: x.cerrado ? x.fin : d2s(HOY), detalle: x.cerrado ? `Comisión de ${x.nombre}: 1 % de ${fmt(x.vend)} vendidos` : `Comisión de ${x.nombre} hasta hoy: 1 % de ${fmt(x.vend)} vendidos (sigue sumando con cada venta)`, cargo: 0, pago: x.com}].map(m => m.info ? {...m, detalle: m.detalle + ': ya pagado aparte'} : m).filter(m => m.pago > 0 || m.info));
   return [...(S.ctas.empleada || []), ...ganados].sort((a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : a.cargo - b.cargo);
 }
 function vLia() {
@@ -2448,28 +2453,60 @@ function vLia() {
   const sal = x => Math.abs(x) < 0.5 ? 'en cero' : x < 0 ? 'a favor ' + fmt(-x) : 'debe ' + fmt(x);
   return `<section class="card"><div class="spread"><h3>Cuenta de Lia</h3><span class="pill gray">Sólo la ves vos</span></div>
     <div class="grid3"><div><div class="label">${s < -0.5 ? 'Tiene a favor' : s > 0.5 ? 'Debe' : 'Está en cero'}</div><div class="big num">${fmt(Math.abs(s))}</div><div class="small muted">Para llevarse productos del local.</div></div>
-    ${ac ? `<div><div class="label">Ganó en ${ac.nombre} hasta hoy</div><div class="big num">${fmt(ac.com + LIA.bono)}</div><div class="small muted">Bono ${fmt(LIA.bono)} + comisión ${fmt(ac.com)} (1 % de ${fmt(ac.vend)} vendidos). Ya está sumado en el saldo; la comisión sigue creciendo con cada venta.</div></div>` : ''}</div></section>
+    ${ac ? `<div><div class="label">Ganó en ${ac.nombre} hasta hoy</div><div class="big num">${fmt(ac.com + bonoEnCuenta(ac.m))}</div><div class="small muted">${bonoEnCuenta(ac.m) ? 'Bono ' + fmt(bonoEnCuenta(ac.m)) + ' + comisión' : 'Comisión'} ${fmt(ac.com)} (1 % de ${fmt(ac.vend)} vendidos). Ya está sumado en el saldo; la comisión sigue creciendo con cada venta.</div></div>` : ''}</div></section>
   <section class="card"><h3>Se lleva algo</h3>
     <div class="fields"><div class="field"><label for="emp-art">Qué se lleva</label><select id="emp-art">${opcionesArts()}</select></div>
     <div class="field"><label for="emp-precio">Precio que le cobrás</label><input id="emp-precio" type="text" inputmode="decimal" autocomplete="off" data-monto></div>
     <div class="field" style="align-self:end"><button type="button" class="btn primary" id="emp-lleva">Anotar</button></div></div>
     <p class="small muted">Sale del stock y se descuenta de lo que tiene a favor. No cuenta como venta del local, así que no suma a su comisión.</p></section>
+  <section class="card"><h3>Otro movimiento</h3>
+    <div class="fields"><div class="field"><label for="lia-tipo">Qué es</label><select id="lia-tipo">
+      <option value="bono">Bono extra: le suma a favor (es gasto del local)</option>
+      <option value="entrega">Entrega: pagó o se le descontó del sueldo (le suma a favor)</option>
+      <option value="descuento">Le descuenta (un ajuste)</option></select></div>
+    <div class="field"><label for="lia-det">Detalle</label><input id="lia-det" type="text" autocomplete="off" placeholder="Por ejemplo: por las ventas del finde largo"></div>
+    <div class="field"><label for="lia-monto">Monto</label><input id="lia-monto" type="text" inputmode="decimal" autocomplete="off" data-monto></div>
+    <div class="field" style="align-self:end"><button type="button" class="btn primary" id="lia-otro-ok">Anotar</button></div></div>
+    <p class="small muted">Queda en los movimientos con la fecha de hoy. El bono extra también se suma a los gastos del mes.</p></section>
+  <section class="card"><h3>Bono por las redes</h3>
+    <p>Hoy es de <b class="num">${fmt(bonoDe(d2s(HOY).slice(0, 7)))}</b> por mes. Entra a favor el 1 de cada mes.</p>
+    <div class="fields"><div class="field"><label for="lia-redes">Nuevo monto</label><input id="lia-redes" type="text" inputmode="decimal" autocomplete="off" data-monto></div>
+    <div class="field"><label for="lia-redes-desde">Desde</label><select id="lia-redes-desde">${[0, 1, 2].map(i => { const d = new Date(HOY.getFullYear(), HOY.getMonth() + i, 1); return `<option value="${d2s(d).slice(0, 7)}">${MESES_N[d.getMonth()]} ${d.getFullYear()}</option>`; }).join('')}</select></div>
+    <div class="field" style="align-self:end"><button type="button" class="btn" id="lia-redes-ok">Cambiar</button></div></div>
+    <p class="small muted">Los meses anteriores quedan con el monto que tenían.</p></section>
   <section class="card"><h3>Movimientos</h3>${filas.length ? `<div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Detalle</th><th class="num">Se llevó</th><th class="num">Ganó</th><th class="num">Saldo</th></tr></thead><tbody>
     ${filas.map(({m, s}) => `<tr><td>${fechaCorta(m.fecha)}</td><td>${esc(m.detalle)}</td><td class="num">${m.cargo ? fmt(m.cargo) : ''}</td><td class="num">${m.pago ? fmt(m.pago) : ''}</td><td class="num">${sal(s)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Sin movimientos.</p>'}
-    <p class="small muted">Lo único que le suma a favor es la comisión (1 % de todo lo que vende el local en el mes) y el bono de ${fmt(LIA.bono)} por las redes, desde diciembre 2026. El bono entra el 1 de cada mes y la comisión va sumando con cada venta. Se calculan solos: si se anula una venta, la comisión se corrige sola.</p></section>`;
+    <p class="small muted">Lo único que le suma a favor es la comisión (1 % de todo lo que vende el local en el mes) y el bono por las redes (hoy ${fmt(bonoDe(d2s(HOY).slice(0, 7)))} por mes; el de diciembre 2026 se pagó aparte), más los bonos extra que le anotes. El bono entra el 1 de cada mes y la comisión va sumando con cada venta. Se calculan solos: si se anula una venta, la comisión se corrige sola.</p></section>`;
 }
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest && ev.target.closest('#lia-otro-ok, #lia-redes-ok'); if (!b || ROL !== 'analia') return;
+  if (b.id === 'lia-otro-ok') {
+    const tipo = $('#lia-tipo').value, det = $('#lia-det').value.trim(), m = Math.round(num($('#lia-monto').value));
+    if (!(m > 0)) { aviso('Poné el monto.', true); $('#lia-monto').focus(); return; }
+    if (tipo !== 'entrega' && det.length < 3) { aviso('Escribí el detalle: por qué es.', true); $('#lia-det').focus(); return; }
+    const detalle = tipo === 'bono' ? 'Bono extra: ' + det : tipo === 'entrega' ? 'Entrega' + (det ? ': ' + det : '') : det;
+    anotarCuenta('empleada', null, {fecha: d2s(HOY), detalle, cargo: tipo === 'descuento' ? m : 0, pago: tipo === 'descuento' ? 0 : m});
+    return;
+  }
+  const m = Math.round(num($('#lia-redes').value)), desde = $('#lia-redes-desde').value;
+  if (!(m >= 0) || $('#lia-redes').value.trim() === '') { aviso('Poné el nuevo monto (0 si no hay bono).', true); $('#lia-redes').focus(); return; }
+  const previo = S.liaRedes, base = (S.liaRedes || [{desde: LIA.desde, monto: LIA.bono}]).filter(r => r.desde < desde);
+  S.liaRedes = [...base, {desde, monto: m}]; render();
+  try { await grabar(db.from('config').upsert({clave: 'lia_redes', valor: S.liaRedes}, {onConflict: 'clave'})); aviso('Listo: el bono por las redes queda en ' + fmt(m) + ' desde ' + MESES_N[Number(desde.slice(5)) - 1] + '.'); } catch (e) { S.liaRedes = previo; render(); }
+});
 function liaExtra(k) {
-  if (k < LIA.desde) return {com: 0, bono: 0, total: 0, est: false, vend: 0};
+  const ext = bonosExtra(k);
+  if (k < LIA.desde) return {com: 0, bono: 0, extra: ext, total: ext, est: false, vend: 0};
   const hoy = d2s(HOY).slice(0, 7);
-  if (k <= hoy) { const vend = ventasDelMes(k), com = Math.round(vend * LIA.comision); return {com, bono: LIA.bono, total: com + LIA.bono, est: false, vend, curso: k === hoy}; }
+  if (k <= hoy) { const vend = ventasDelMes(k), com = Math.round(vend * LIA.comision); return {com, bono: bonoDe(k), extra: ext, total: com + bonoDe(k) + ext, est: false, vend, curso: k === hoy}; }
   const prev = [1, 2, 3].map(i => { const d = new Date(HOY.getFullYear(), HOY.getMonth() - i, 1); return ventasDelMes(mesKey(d.getFullYear(), d.getMonth())); }).filter(x => x > 0);
   const vend = prev.length ? prev.reduce((a, b) => a + b, 0) / prev.length : 0, com = Math.round(vend * LIA.comision);
-  return {com, bono: LIA.bono, total: com + LIA.bono, est: true, vend};
+  return {com, bono: bonoDe(k), extra: 0, total: com + bonoDe(k), est: true, vend};
 }
 function liaFilas(k) {
   const x = liaExtra(k); if (!x.total) return '';
   return `<tr><td>Comisión de Lia: 1 % de ${fmt(x.vend)} vendidos${x.curso ? ' hasta hoy' : ''} <span class="small muted">· la cobra en productos, se calcula sola</span></td><td class="num">${fmt(x.com)}</td><td></td></tr>
-    <tr><td>Bono de Lia por las redes <span class="small muted">· lo cobra en productos, se calcula solo</span></td><td class="num">${fmt(x.bono)}</td><td></td></tr>`;
+    <tr><td>Bono de Lia por las redes <span class="small muted">· lo cobra en productos, se calcula solo</span></td><td class="num">${fmt(x.bono)}</td><td></td></tr>${x.extra ? `<tr><td>Bonos extra de Lia <span class="small muted">· anotados en Cuentas › Lia</span></td><td class="num">${fmt(x.extra)}</td><td></td></tr>` : ''}`;
 }
 const AVISO_DIAS = 30; // Pablo, 4/12: como mucho un aviso por mes a cada clienta
 const normIg = s => String(s || '').trim().replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/^@+/, '').replace(/[/?#].*$/, '').replace(/\s+/g, '').toLowerCase();
