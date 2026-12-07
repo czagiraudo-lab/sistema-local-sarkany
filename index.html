@@ -427,7 +427,7 @@ async function cargar() {
   try { const cm = await traerTodo('caja_movs', 'creado_en'); x.movsCaja = cm.map(m => ({id: m.id, fecha: m.fecha, hora: m.hora || '', tipo: m.tipo, medio: m.medio, detalle: m.detalle || '', cliente: m.cliente || '', monto: nn(m.monto), en: m.creado_en || ''})); } catch (e) { x.movsCaja = []; }
   try { const pr = await traerTodo('promos', 'fecha'); x.promos = pr.map(p => ({id: p.id, fecha: p.fecha, titulo: p.titulo, cuotas: Number(p.cuotas || 1), margen: nn(p.margen), items: p.items || []})); } catch (e) { x.promos = []; }
   try { x.clientas = (await traerTodo('clientas', 'creado_en')).map(c => ({...c, avisos: c.avisos || []})); } catch (e) { x.clientas = []; }
-  try { const rv = await traerTodo('reservas', 'creado_en'); x.reservas = rv.filter(r => r.estado === 'activa').map(r => ({id: r.id, cod: r.cod, cliente: r.cliente, fecha: r.fecha, precio: nn(r.precio), detalle: r.detalle || ''})); } catch (e) { x.reservas = []; }
+  try { const rv = await traerTodo('reservas', 'creado_en'); x.reservas = rv.filter(r => r.estado === 'activa').map(r => ({id: r.id, cod: r.cod, cliente: r.cliente, fecha: r.fecha, precio: nn(r.precio), detalle: r.detalle || ''})); x.resCanceladas = rv.filter(r => r.estado === 'cancelada').map(r => ({cod: r.cod, cliente: r.cliente, en: r.cerrada_en || '', motivo: r.cerrada_motivo || ''})); } catch (e) { x.reservas = []; x.resCanceladas = []; }
   try { x.controles = admin ? await traerTodo('stock_controles', 'id') : []; } catch (e) { x.controles = []; }
   WEBMEMO.clear();
   S = x;
@@ -451,6 +451,7 @@ function textoError(e) {
   if (m.includes('FALTA_DETALLE')) return 'Falta el detalle.';
   if (m.includes('RESERVADO')) return 'Ese par está reservado para otro cliente.';
   if (m.includes('YA_CERRADA')) return 'Esa reserva ya estaba cerrada.';
+  if (m.includes('PRECIO_INVALIDO')) return 'Poné un precio mayor a cero.';
   if (m.includes('FECHA_CONTEO')) return 'El día del conteo no puede ser después de hoy.';
   if (m.includes('SIN_CONTEO')) return 'No hay nada contado para ajustar.';
   if (m.includes('SIN_STOCK')) return 'Ese artículo ya no tiene stock: alguien lo vendió recién.';
@@ -647,6 +648,14 @@ function tablaVentas(lista, conMargen, anular) {
   return `<div class="tablewrap"><table><thead><tr><th>Hora</th><th>Artículos</th><th>Cobro</th><th>Comprobante</th><th class="num">Total</th>${anular ? '<th></th>' : ''}</tr></thead><tbody>${lista.map(v => `<tr><td class="num">${v.hora}</td><td>${v.items.map(i => { const a = artDe(i); return esc(i.desc || (a.nombre + ' ' + a.color + ' · ' + a.talle)); }).join('<br>')}</td><td>${MEDIOS[v.medio]}${v.medio === 'tarjeta' ? ' · ' + v.cuotas + (v.cuotas === 1 ? ' pago' : ' cuotas') : ''}</td><td class="small">${esc(v.nro)}</td><td class="num">${fmt(totalVenta(v))}</td>${anular ? `<td>${anulando === v.id ? '' : `<button type="button" class="btn small" data-anular="${esc(v.id)}">Anular</button>`}</td>` : ''}</tr>${anular && anulando === v.id ? `<tr><td colspan="6"><div class="row"><input id="anular-motivo" type="text" autocomplete="off" placeholder="Por qué se anula, por ejemplo: me equivoqué de talle" style="flex:1;min-width:220px"><button type="button" class="btn primary" id="anular-ok">Anular ${esc(v.nro)}</button><button type="button" class="btn" id="anular-no">No</button></div><p class="small muted">El artículo vuelve al stock. La venta no se borra: queda en «Ventas anuladas» con quién, cuándo y por qué.${v.medio === 'cuenta' ? ' Al cliente se le acredita lo que se le había cargado.' : ''}</p></td></tr>` : ''}`).join('')}</tbody></table></div>`;
 }
 
+// En la planilla, la seña sigue diciendo lo que se reservó ese día (la plata entró igual); acá se avisa qué par se canceló después.
+function senaCancelada(m) {
+  if (m.tipo !== 'sena' || !m.cliente || !String(m.detalle).startsWith('Seña ')) return [];
+  const partes = m.detalle.slice(5).split(' / '), cli = m.cliente.trim().toLowerCase();
+  return (S.resCanceladas || []).filter(r => r.cliente.trim().toLowerCase() === cli && partes.includes(artPlanilla({cod: r.cod, cant: 1})))
+    .map(r => artPlanilla({cod: r.cod, cant: 1}) + ': reserva cancelada' + (r.en ? ' el ' + fechaCorta(d2s(new Date(r.en))) : ''));
+}
+let precioRes = null;
 const reservadas = cod => (S.reservas || []).filter(r => r.cod === cod).length;
 function aFavor(cli) { const ms = (S.ctas.clientes || {})[cli] || []; const s = ms.reduce((t, m) => t + (m.pago || 0) - (m.cargo || 0), 0); return s > 0.5 ? s : 0; }
 const horaAhora = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
@@ -655,8 +664,9 @@ function vReservas() {
   const rs = S.reservas || []; if (!rs.length) return '';
   return `<section class="card"><div class="spread"><h3>Reservas</h3><span class="small muted">Pares apartados: sólo se le venden a quien los reservó</span></div>
     <div class="tablewrap"><table><thead><tr><th>Cliente</th><th>Artículo</th><th>Desde</th><th class="num">Precio</th><th class="num">A favor</th><th></th></tr></thead><tbody>
-    ${rs.slice().reverse().map(r => { const a = S.arts[r.cod], af = aFavor(r.cliente); return `<tr><td>${esc(r.cliente)}</td><td>${a ? `${esc(a.nombre)} · ${esc(a.color)} · talle ${esc(a.talle)}` : esc(r.cod)}</td><td>${fechaCorta(r.fecha)}</td><td class="num">${r.precio ? fmt(r.precio) : ''}</td><td class="num">${af ? fmt(af) : ''}</td>
+    ${rs.slice().reverse().map(r => { const a = S.arts[r.cod], af = aFavor(r.cliente); return `<tr><td>${esc(r.cliente)}</td><td>${a ? `${esc(a.nombre)} · ${esc(a.color)} · talle ${esc(a.talle)}` : esc(r.cod)}</td><td>${fechaCorta(r.fecha)}</td><td class="num">${r.precio ? fmt(r.precio) : ''}<div><button type="button" class="btn small" data-resprecio="${esc(r.id)}">Cambiar</button></div></td><td class="num">${af ? fmt(af) : ''}</td>
       <td><div class="row" style="gap:6px;flex-wrap:nowrap"><button type="button" class="btn small primary" data-llevar="${esc(r.id)}">Se lo lleva</button><button type="button" class="btn small" data-cancres="${esc(r.id)}">Cancelar</button></div></td></tr>
+      ${precioRes === r.id ? `<tr><td colspan="6"><div class="row"><label for="resprecio-val" class="small">Precio nuevo para ${esc(r.cliente)}</label><input id="resprecio-val" type="text" inputmode="decimal" autocomplete="off" data-monto value="${r.precio ? fmtIn(r.precio) : ''}" style="max-width:180px"><button type="button" class="btn primary" id="resprecio-ok">Guardar precio</button><button type="button" class="btn" id="resprecio-no">No</button></div><p class="small muted">Es el precio que se le respeta cuando se lo lleve. El de antes queda anotado.</p></td></tr>` : ''}
       ${cancelandoRes === r.id ? `<tr><td colspan="6"><div class="row"><input id="cancres-motivo" type="text" autocomplete="off" placeholder="Por qué se cancela, por ejemplo: no vino a buscarlo" style="flex:1;min-width:220px"><button type="button" class="btn primary" id="cancres-ok">Cancelar la reserva</button><button type="button" class="btn" id="cancres-no">No</button></div><p class="small muted">El par vuelve a estar a la venta. Si dejó seña, sigue a favor del cliente en su cuenta; si se la devolvés, cargalo en la planilla de caja como «Devolución a un cliente».</p></td></tr>` : ''}`; }).join('')}
     </tbody></table></div><p class="small muted">«A favor» es lo que el cliente dejó de seña o entrega y todavía no usó.</p></section>`;
 }
@@ -847,7 +857,7 @@ function renglonesCaja(f) {
   }
   for (const m of (S.movsCaja || [])) if (m.fecha === f) {
     const [nom, sg] = TIPOS_MOV[m.tipo] || [m.tipo, 1];
-    r.push({en: m.en || '', forma: MEDIOS_MOV[m.medio] || m.medio, art: m.detalle, ent: sg > 0 ? m.monto : 0, sal: sg < 0 ? m.monto : 0, promo: 0, nota: [nom, m.cliente, m.hora].filter(Boolean).join(' · ')});
+    r.push({en: m.en || '', forma: MEDIOS_MOV[m.medio] || m.medio, art: m.detalle, ent: sg > 0 ? m.monto : 0, sal: sg < 0 ? m.monto : 0, promo: 0, nota: [nom, m.cliente, m.hora].concat(senaCancelada(m)).filter(Boolean).join(' · ')});
   }
   r.sort((a, b) => a.en < b.en ? -1 : a.en > b.en ? 1 : 0);
   let t = 0; r.forEach(x => { t += x.ent - x.sal; x.tot = t; });
@@ -2819,12 +2829,13 @@ function vCuentas() {
     const m = S.ctas.clientes[ctaCliente] || [];
     const deben = cs.filter(c => c.s > 0.5), senados = cs.filter(c => c.s < -0.5).sort((a, b) => a.s - b.s), aldia = cs.filter(c => Math.abs(c.s) <= 0.5);
     const verCli = n => `<button type="button" class="btn small" data-cliente="${esc(n)}">Ver</button>`;
-    const reservo = n => (S.reservas || []).filter(r => r.cliente === n).map(r => { const a = S.arts[r.cod]; return a ? a.nombre + ' · ' + a.color + ' · talle ' + a.talle : r.cod; });
+    const reservo = n => (S.reservas || []).filter(r => r.cliente === n).map(r => { const a = S.arts[r.cod]; return (a ? a.nombre + ' · ' + a.color + ' · talle ' + a.talle : r.cod) + (r.precio ? ' a ' + fmt(r.precio) : ''); });
+    const falta = c => { const t = (S.reservas || []).filter(r => r.cliente === c.n).reduce((s, r) => s + (r.precio || 0), 0); return t + c.s > 0.5 ? t + c.s : 0; };
     cuerpo = `<section class="card"><h3>Te deben</h3>${deben.length ? `<div class="tablewrap"><table><thead><tr><th>Cliente</th><th class="num">Debe</th><th></th></tr></thead><tbody>
       ${deben.map(c => `<tr><td>${esc(c.n)}</td><td class="num">${fmt(c.s)}</td><td>${verCli(c.n)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Nadie debe nada.</p>'}
       <p class="small muted">Para anotar una compra a cuenta, elegí «A cuenta» al vender.</p></section>
       <section class="card"><h3>Tienen a favor</h3>${senados.length ? `<div class="tablewrap"><table><thead><tr><th>Cliente</th><th class="num">Tiene a favor</th><th></th></tr></thead><tbody>
-      ${senados.map(c => { const rs = reservo(c.n); return `<tr><td>${esc(c.n)}${rs.length ? `<div class="small muted">Reservó ${rs.map(esc).join(', ')}</div>` : ''}</td><td class="num">${fmt(-c.s)}</td><td>${verCli(c.n)}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="empty">Nadie tiene saldo a favor.</p>'}
+      ${senados.map(c => { const rs = reservo(c.n); return `<tr><td>${esc(c.n)}${rs.length ? `<div class="small muted">Reservó ${rs.map(esc).join(', ')}${falta(c) ? ` · le falta pagar <b class="num">${fmt(falta(c))}</b>` : ''}</div>` : ''}</td><td class="num">${fmt(-c.s)}</td><td>${verCli(c.n)}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="empty">Nadie tiene saldo a favor.</p>'}
       <p class="small muted">Es lo que dejaron de seña o entrega, o lo que les quedó de un cambio, y todavía no usaron. Se usa vendiéndoles «A cuenta»: se descuenta solo.</p></section>
       ${aldia.length ? `<section class="card"><h3>Al día</h3><div class="row" style="gap:6px">${aldia.map(c => `<button type="button" class="btn small" data-cliente="${esc(c.n)}">${esc(c.n)}</button>`).join('')}</div></section>` : ''}
       ${altaCliHtml(true)}
@@ -3123,6 +3134,15 @@ document.addEventListener('click', ev => {
     pago = {medio: 'tarjeta', tarjeta: 'Visa', cuotas: 6, cupon: '', comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: '', reservar: false, resCliente: '', sena: '', senaMedio: 'efectivo', pagaAhora: '', pagaMedio: 'efectivo'};
     if (af > 0) { pago.medio = 'cuenta'; pago.cliente = r.cliente; if (total > af) pago.pagaAhora = fmtIn(total - af); } else pago.medio = 'efectivo';
     render(); const cc = $('#carrito'); if (cc) cc.scrollIntoView({behavior: 'smooth', block: 'start'}); return;
+  }
+  if (t.dataset.resprecio) { precioRes = t.dataset.resprecio; cancelandoRes = null; render(); const i = $('#resprecio-val'); if (i) { i.focus(); i.select(); } return; }
+  if (t.id === 'resprecio-no') { precioRes = null; render(); return; }
+  if (t.id === 'resprecio-ok') {
+    const i = $('#resprecio-val'), p = i ? num(i.value) : NaN;
+    if (!(p > 0)) { aviso('Poné el precio nuevo.', true); if (i) i.focus(); return; }
+    t.disabled = true;
+    grabar(db.rpc('cambiar_precio_reserva', {p_id: precioRes, p_precio: p})).then(cli => { precioRes = null; aviso('Listo: la reserva de ' + cli + ' queda a ' + fmt(Math.round(p)) + '.'); return recargar(); }).catch(() => { t.disabled = false; });
+    return;
   }
   if (t.dataset.cancres) { cancelandoRes = t.dataset.cancres; render(); const i = $('#cancres-motivo'); if (i) i.focus(); return; }
   if (t.id === 'cancres-no') { cancelandoRes = null; render(); return; }
