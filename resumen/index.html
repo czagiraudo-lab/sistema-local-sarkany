@@ -2701,6 +2701,36 @@ document.addEventListener('click', ev => {
   const b = ev.target.closest && ev.target.closest('[data-facturar], [data-impfac]'); if (!b) return;
   if (b.dataset.facturar) facturarVenta(b.dataset.facturar); else imprimirFactura(b.dataset.impfac);
 });
+let MI_CTA = null, MI_CTA_EN = 0, MI_CTA_PIDIENDO = false;
+async function cargarMiCuenta() {
+  if (MI_CTA_PIDIENDO) return; MI_CTA_PIDIENDO = true;
+  try { const {data, error} = await db.rpc('lia_cuenta'); if (error) throw error; MI_CTA = data; } catch (e) { if (!MI_CTA || MI_CTA.error) MI_CTA = {error: true}; }
+  MI_CTA_EN = Date.now(); MI_CTA_PIDIENDO = false; render();
+}
+function vMiCuenta() {
+  if (!MI_CTA || Date.now() - MI_CTA_EN > 60000) setTimeout(cargarMiCuenta, 0);
+  if (!MI_CTA) return '<section class="card"><p class="muted">Trayendo tu cuenta…</p></section>';
+  if (MI_CTA.error) return '<section class="card"><p>No se pudo traer tu cuenta. Probá de nuevo en un rato.</p></section>';
+  const redes = Array.isArray(MI_CTA.redes) ? MI_CTA.redes : [{desde: LIA.desde, monto: LIA.bono}];
+  const bonoM = m => { const xs = redes.filter(r => r.desde <= m).sort((a, b) => a.desde < b.desde ? -1 : 1); return xs.length ? Number(xs[xs.length - 1].monto) || 0 : 0; };
+  const enCta = m => m >= LIA.redesEnCuentaDesde ? bonoM(m) : 0, hoy = d2s(HOY).slice(0, 7), com = MI_CTA.com || {};
+  const ganados = Object.keys(com).sort().flatMap(m => {
+    const [y, mm] = m.split('-').map(Number), nom = MESES_N[mm - 1], cerrado = m < hoy, aparte = !enCta(m) && bonoM(m) > 0;
+    return [{fecha: m + '-01', detalle: `Bono por las redes de ${nom}${aparte ? ': ya pagado aparte' : ''}`, cargo: 0, pago: enCta(m), info: aparte},
+      {fecha: cerrado ? d2s(new Date(y, mm, 0)) : d2s(HOY), detalle: cerrado ? `Comisión de ${nom}` : `Comisión de ${nom} hasta hoy (sigue sumando con cada venta)`, cargo: 0, pago: Number(com[m]) || 0}].filter(x => x.pago > 0 || x.info);
+  });
+  const ms = [...(MI_CTA.movs || []).map(m => ({fecha: m.fecha, detalle: m.detalle || '', cargo: Number(m.cargo) || 0, pago: Number(m.pago) || 0})), ...ganados]
+    .sort((a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : a.cargo - b.cargo);
+  const s = saldo(ms), ganoMes = (Number(com[hoy]) || 0) + enCta(hoy), nomHoy = MESES_N[HOY.getMonth()];
+  let acc = 0; const filas = ms.map(m => { acc += m.cargo - m.pago; return {m, s: acc}; }).reverse();
+  const sal = x => Math.abs(x) < 0.5 ? 'en cero' : x < 0 ? 'a favor ' + fmt(-x) : 'debés ' + fmt(x);
+  return `<section class="card"><div class="spread"><h3>Mi cuenta</h3><span class="pill gray">Sólo para mirar</span></div>
+    <div class="grid3"><div><div class="label">${s < -0.5 ? 'Tenés a favor' : s > 0.5 ? 'Debés' : 'Estás en cero'}</div><div class="big num">${fmt(Math.abs(s))}</div><div class="small muted">Para llevarte productos del local.</div></div>
+    ${com[hoy] != null ? `<div><div class="label">Ganaste en ${nomHoy} hasta hoy</div><div class="big num">${fmt(ganoMes)}</div><div class="small muted">${enCta(hoy) ? 'Bono por las redes ' + fmt(enCta(hoy)) + ' + comisión ' + fmt(Number(com[hoy]) || 0) + '.' : 'Comisión del mes.'} Ya está sumado en tu saldo; la comisión sigue creciendo con cada venta.</div></div>` : ''}</div></section>
+  <section class="card"><h3>Movimientos</h3>${filas.length ? `<div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Detalle</th><th class="num">Te llevaste</th><th class="num">Ganaste</th><th class="num">Saldo</th></tr></thead><tbody>
+    ${filas.map(({m, s}) => `<tr><td>${fechaCorta(m.fecha)}</td><td>${esc(m.detalle)}</td><td class="num">${m.cargo ? fmt(m.cargo) : ''}</td><td class="num">${m.pago ? fmt(m.pago) : ''}</td><td class="num">${sal(s)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Sin movimientos.</p>'}
+    <p class="small muted">Si ves algo que no te cierra, hablalo con Analía: ella es la que anota los movimientos.</p></section>`;
+}
 function liaExtra(k) {
   const ext = bonosExtra(k);
   if (k < LIA.desde) return {com: 0, bono: 0, extra: ext, total: ext, est: false, vend: 0};
@@ -3066,8 +3096,8 @@ document.addEventListener('input', ev => {
 document.addEventListener('change', ev => { const t = ev.target; if (t && t.id === 'cl-nombre' && clientaDe(t.value)) { pago.clIg = null; pago.clWa = null; renderCarrito(); } });
 function opcionesArts() { return Object.values(S.arts).filter(a => a.stock > 0).sort((a, b) => a.nombre.localeCompare(b.nombre)).map(a => `<option value="${a.cod}">${esc(a.nombre + ' · ' + a.color + ' · ' + a.talle)}</option>`).join(''); }
 function vCuentas() {
-  if (ROL !== 'analia') ctaTab = 'clientes';
-  const tabs = ROL === 'analia' ? `<div class="seg">${[['clientes', 'Clientes'], ['empleada', 'Lia'], ['analia', 'Analía'], ['emilio', 'Don Emilio']].map(([k, t]) => `<button type="button" data-cta="${k}" aria-pressed="${ctaTab === k}">${t}</button>`).join('')}</div>` : '';
+  if (ROL !== 'analia' && ctaTab !== 'mia') ctaTab = 'clientes';
+  const tabs = ROL !== 'analia' ? `<div class="seg">${[['clientes', 'Clientes'], ['mia', 'Mi cuenta']].map(([k, t]) => `<button type="button" data-cta="${k}" aria-pressed="${ctaTab === k}">${t}</button>`).join('')}</div>` : ROL === 'analia' ? `<div class="seg">${[['clientes', 'Clientes'], ['empleada', 'Lia'], ['analia', 'Analía'], ['emilio', 'Don Emilio']].map(([k, t]) => `<button type="button" data-cta="${k}" aria-pressed="${ctaTab === k}">${t}</button>`).join('')}</div>` : '';
   let cuerpo = '';
   if (ctaTab === 'clientes') {
     const cs = Object.entries(S.ctas.clientes).map(([n, m]) => ({n, s: saldo(m), m})).sort((a, b) => b.s - a.s);
@@ -3095,6 +3125,8 @@ function vCuentas() {
       <p class="small muted">Se descuenta de lo que debe y entra en la caja de hoy con esa forma de pago, así la planilla cierra bien.</p></section></div>` : ''}`;
   } else if (ctaTab === 'empleada') {
     cuerpo = vLia();
+  } else if (ctaTab === 'mia') {
+    cuerpo = vMiCuenta();
   } else if (ctaTab === 'emilio') {
     cuerpo = vEmilio();
   } else {
