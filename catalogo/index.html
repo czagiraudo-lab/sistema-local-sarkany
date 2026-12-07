@@ -39,6 +39,7 @@
   .nuevo { position: absolute; top: 8px; left: 8px; background: var(--oro); color: #fff; font-size: .7rem; font-weight: 700; letter-spacing: .08em; padding: 3px 7px; border-radius: 4px; }
   .datos { padding: 8px 10px 10px; border-top: 1px solid var(--linea); flex: 1; }
   .nom { font-weight: 700; font-size: .95rem; letter-spacing: .02em; }
+  .desc { font-size: .9rem; margin-top: 1px; }
   .col { font-size: .85rem; color: var(--gris); min-height: 1.1em; }
   .tal { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
   .tal span { font-size: .75rem; border: 1px solid var(--linea); border-radius: 4px; padding: 1px 5px; }
@@ -73,7 +74,7 @@
   <p>Lo que hay hoy en el local, con los talles disponibles. Elegí y consultanos por mensaje.</p>
 </header>
 <div class="barra">
-  <input class="buscar" id="q" type="search" placeholder="Buscar un modelo" aria-label="Buscar un modelo" autocomplete="off">
+  <input class="buscar" id="q" type="search" placeholder="Buscar: top, jean, sandalia o un modelo" aria-label="Buscar" autocomplete="off">
   <div class="fila" id="rubros" role="group" aria-label="Qué buscás"></div>
   <div class="fila" id="talles" role="group" aria-label="Tu talle"></div>
 </div>
@@ -126,23 +127,23 @@ function pintar() {
   if (talle && !ts.includes(talle)) talle = '';
   $('#talles').innerHTML = ts.length > 1 ? '<span class="etq">Tu talle</span>' + ts.map(t => `<button type="button" class="chip talle" data-talle="${esc(t)}" aria-pressed="${talle === t}">${esc(t)}</button>`).join('') : '';
   const qq = q.trim().toLowerCase();
-  const xs = deRubro().filter(a => (!talle || a.talles.includes(talle)) && (!qq || (a.nombre + ' ' + a.colorN + ' ' + a.rubro).toLowerCase().includes(qq)));
+  const xs = deRubro().filter(a => (!talle || a.talles.includes(talle)) && (!qq || (a.nombre + ' ' + a.colorN + ' ' + a.rubro + ' ' + (a.descr || '')).toLowerCase().includes(qq)));
   $('#cuenta').textContent = xs.length === 1 ? '1 modelo' : xs.length + ' modelos' + (talle ? ' en talle ' + talle : '');
   $('#grilla').innerHTML = xs.length ? xs.map(a => `<button type="button" class="art" data-i="${arts.indexOf(a)}" aria-label="${esc(a.nombre)}${a.colorN ? ', ' + esc(a.colorN) : ''}">
       <div class="foto"><img src="${esc(fotoUrl(a.foto))}" alt="" loading="lazy">${a.nuevo ? '<span class="nuevo">NUEVO</span>' : ''}</div>
-      <div class="datos"><div class="nom">${esc(a.nombre)}</div><div class="col">${esc(a.colorN)}${a.colorN && a.rubro !== rubro ? ' · ' : ''}${a.rubro !== rubro ? esc(a.rubro) : ''}</div>
+      <div class="datos"><div class="nom">${esc(a.nombre)}</div>${a.descr ? `<div class="desc">${esc(a.descr)}</div>` : ''}<div class="col">${esc(a.colorN)}${a.colorN && a.rubro !== rubro ? ' · ' : ''}${a.rubro !== rubro ? esc(a.rubro) : ''}</div>
       ${a.talles.some(t => !unico(t)) ? `<div class="tal">${a.talles.map(t => `<span class="${t === talle ? 'si' : ''}">${esc(t)}</span>`).join('')}</div>` : ''}</div></button>`).join('')
     : '<div class="vacio">No hay nada con esa búsqueda. Probá con otro talle o escribinos: a veces entra justo lo que buscás.</div>';
 }
 function consulta() {
   const a = actual;
-  return `Hola! Vi en el catálogo ${a.nombre}${a.colorN ? ' ' + a.colorN.toLowerCase() : ''}${elegido ? ', talle ' + elegido : ''}. ¿Me pasás el precio?`;
+  return `Hola! Vi en el catálogo ${a.descr ? a.descr.toLowerCase() + ' ' : ''}${a.nombre}${a.colorN ? ' ' + a.colorN.toLowerCase() : ''}${elegido ? ', talle ' + elegido : ''}. ¿Me pasás el precio?`;
 }
 function abrirFicha(a) {
   actual = a; elegido = a.talles.includes(talle) ? talle : (a.talles.length === 1 ? a.talles[0] : '');
   const conTalle = a.talles.some(t => !unico(t));
   $('#ficha').innerHTML = `<div class="ficha"><img src="${esc(fotoUrl(a.foto))}" alt="${esc(a.nombre)}">
-    <div class="cuerpo"><h2 id="f-nom">${esc(a.nombre)}</h2><div class="col">${esc([a.colorN, a.rubro].filter(Boolean).join(' · '))}</div>
+    <div class="cuerpo"><h2 id="f-nom">${esc(a.nombre)}</h2>${a.descr ? `<div class="desc">${esc(a.descr)}</div>` : ''}<div class="col">${esc([a.colorN, a.rubro].filter(Boolean).join(' · '))}</div>
     ${conTalle ? `<div class="nota">Talles que hay hoy${a.talles.length > 1 ? ' (tocá el tuyo)' : ''}:</div><div class="tal">${a.talles.map(t => `<button type="button" class="chip talle" data-elegir="${esc(t)}" aria-pressed="${t === elegido}">${esc(t)}</button>`).join('')}</div>` : ''}
     <button type="button" class="btn ig" id="f-ig">Consultar por Instagram</button>
     ${WA ? '<a class="btn wa" id="f-wa" target="_blank" rel="noopener">Consultar por WhatsApp</a>' : ''}
