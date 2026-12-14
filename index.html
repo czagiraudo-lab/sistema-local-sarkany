@@ -853,7 +853,7 @@ async function confirmarVenta() {
   { const cg = await guardarClienta(cl); if (cg) ultimo = conSeguir(ultimo, cg); }
   carrito = []; pago = {medio: 'tarjeta', tarjeta: 'Visa', cuotas: 6, cupon: '', comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: '', reservar: false, resCliente: '', sena: '', senaMedio: 'efectivo', pagaAhora: '', pagaMedio: 'efectivo'};
   renderCarrito(); renderResultados();
-  if (comp !== 'I' && arcaReal()) facturarVenta(v.id);
+  if (comp !== 'I' && arcaReal() && totalVenta(v) > 0.5) facturarVenta(v.id);
 }
 
 // Renglones que no son ventas: [nombre, +1 entra / -1 sale]
