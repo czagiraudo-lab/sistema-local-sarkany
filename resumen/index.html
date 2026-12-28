@@ -241,7 +241,7 @@ let BANCO = {banco: '', cuenta: '', desde: '', hasta: '', movs: []};
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const DIAS_PL = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados'];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-const MEDIOS = {tarjeta: 'Tarjeta', mp: 'Mercado Pago', efectivo: 'Efectivo', transferencia: 'Transferencia', cuenta: 'A cuenta', analia: 'Retiro de Analía', empleada: 'Retiro de Lia'};
+const MEDIOS = {tarjeta: 'Tarjeta', mp: 'Mercado Pago', efectivo: 'Efectivo', transferencia: 'Transferencia', cuenta: 'A cuenta', mixto: 'Varias formas', analia: 'Retiro de Analía', empleada: 'Retiro de Lia'};
 
 // ---------- Utilidades ----------
 const $ = s => document.querySelector(s);
@@ -279,7 +279,7 @@ const fmtP = n => '$ ' + Math.round(n).toLocaleString('es-AR');
 function pisoPrecio(a, medio = 'tarjeta', comp = 'B', cuotas = 1) {
   if (!a || !(a.costo > 0)) return 0;
   const c = esTemp(a) ? a.costo : costoAct(a);
-  const fee = medio === 'tarjeta' ? ARANCEL + (CF[cuotas] || 0) : medio === 'mp' ? MPFEE : 0;
+  const fee = medio === 'mixto' ? feeMixto() : medio === 'tarjeta' ? ARANCEL + (CF[cuotas] || 0) : medio === 'mp' ? MPFEE : 0;
   const k = (comp === 'I' ? 1 : (1 - IIBB) / 1.21) - fee;
   return k > 0 ? Math.ceil(c / k / 100) * 100 : 0;
 }
@@ -290,11 +290,19 @@ function sueldoAnalia(y, m) { return BASE.monto * Math.pow(1 + IPC, (y - BASE.y)
 const totalVenta = v => v.items.reduce((s, i) => s + i.precio * i.cant, 0);
 // El artículo de un renglón de venta. Las ventas copiadas de las planillas viejas traen su costo y temporada (y a veces no tienen artículo).
 const artDe = i => { const a = S.arts[i.cod]; if (i.costo == null && a) return a; return Object.assign({nombre: i.desc || i.cod || '—', color: '', talle: '', rubro: '', temp: '', costo: 0}, a || {}, i.costo == null ? {} : {costo: Number(i.costo)}, i.temp == null ? {} : {temp: i.temp}); };
-function comision(v) { const t = totalVenta(v); return v.medio === 'tarjeta' ? t * (ARANCEL + (CF[v.cuotas] || 0)) : v.medio === 'mp' ? t * MPFEE : 0; }
+// Con qué se pagó: una venta común es un solo pago por el total; una con varias formas trae la lista.
+const pagosDe = v => v.medio === 'mixto' && Array.isArray(v.pagos) && v.pagos.length ? v.pagos : [{medio: v.medio, monto: totalVenta(v), tarjeta: v.tarjeta, cuotas: v.cuotas, cupon: v.cupon}];
+const feeDe = p => p.medio === 'tarjeta' ? ARANCEL + (CF[p.cuotas] || 0) : p.medio === 'mp' ? MPFEE : 0;
+function comision(v) { return pagosDe(v).reduce((s, p) => s + p.monto * feeDe(p), 0); }
+// El precio de efectivo vale si todo se paga en efectivo o transferencia; si una parte va con tarjeta o Mercado Pago, se compara con la lista.
+const medioRef = ps => ps.every(p => p.medio === 'efectivo' || p.medio === 'transferencia') ? 'efectivo' : 'tarjeta';
+const medioPrecio = v => v.medio === 'mixto' ? medioRef(pagosDe(v)) : v.medio;
+const nombrePago = p => p.medio === 'tarjeta' ? (p.tarjeta || 'Tarjeta') + (p.tarjeta === 'Naranja Z' ? '' : Number(p.cuotas) > 1 ? ' en ' + p.cuotas + ' cuotas' : ' en 1 pago') : MEDIOS[p.medio];
+const medioTxt = v => v.medio === 'mixto' ? pagosDe(v).map(p => nombrePago(p) + ' ' + fmt(p.monto)).join(' + ') : MEDIOS[v.medio] + (v.medio === 'tarjeta' ? ' en ' + v.cuotas + (Number(v.cuotas) === 1 ? ' pago' : ' cuotas') : '');
 const esVentaReal = v => v.medio !== 'analia';
 function esperado(ventasDia, retirosDia, f) {
   const e = {tarjeta: 0, mp: 0, efectivo: FONDO, transf: 0, cuenta: 0};
-  for (const v of ventasDia) { const t = totalVenta(v); if (v.medio === 'tarjeta') e.tarjeta += t; else if (v.medio === 'mp') e.mp += t; else if (v.medio === 'efectivo') e.efectivo += t; else if (v.medio === 'transferencia') e.transf += t; }
+  for (const v of ventasDia) for (const p of pagosDe(v)) { const t = p.monto; if (p.medio === 'tarjeta') e.tarjeta += t; else if (p.medio === 'mp') e.mp += t; else if (p.medio === 'efectivo') e.efectivo += t; else if (p.medio === 'transferencia') e.transf += t; }
   for (const m of (S.movsCaja || [])) if (m.fecha === f) { const sg = (TIPOS_MOV[m.tipo] || ['', 1])[1], k = m.medio === 'transferencia' ? 'transf' : m.medio; e[k] += sg * m.monto; }
   return e;
 }
@@ -405,7 +413,7 @@ async function cargar() {
   const x = {v: 1, arts: {}, ventas: [], cierres: {}, retiros: [], usos: [], gastos: [], fijos: [], recibos: [], facturas: [], echeqs: [], ctas: {clientes: {}, empleada: [], analia: [], emilio: []}, banco: {}};
   arts.forEach(a => { x.arts[a.cod] = {cod: a.cod, grupo: a.grupo, rubro: a.rubro, nombre: a.nombre, color: a.color || '', talle: a.talle || '', temp: a.temp || '', precio: nn(a.precio), ef: nn(a.ef), stock: a.stock, lista: nn(a.lista), costo: nn(a.costo), costoEst: a.costo_est, base: a.base, compradas: a.compradas, ingreso: a.ingreso, foto: a.foto, obs: a.obs || [], hoja: a.hoja, sk: a.sk, controlado: a.controlado || ''}; });
   x.anuladas = ventas.filter(v => v.anulada_en).map(v => ({id: v.id, nro: v.nro, fecha: v.fecha, hora: v.hora, vendio: v.vendio, items: v.items || [], en: v.anulada_en, por: v.anulada_por, motivo: v.anulada_motivo}));
-  x.ventas = ventas.filter(v => !v.anulada_en).map(v => ({id: v.id, fecha: v.fecha, hora: v.hora, items: (v.items || []).map(i => ({cod: i.cod, cant: Number(i.cant || 1), precio: Number(i.precio), lista: i.lista == null ? null : Number(i.lista), ef: i.ef == null ? null : Number(i.ef), desc: i.desc || '', costo: i.costo == null ? null : Number(i.costo), temp: i.temp == null ? null : i.temp})), medio: v.medio, cuotas: v.cuotas, comp: v.comp, nro: v.nro, vendio: v.vendio, cliente: v.cliente, motivo: v.motivo || '', tarjeta: v.tarjeta || '', cupon: v.cupon || '', en: v.creado_en || '', hist: !!v.hist, por: (v.creado_por || '').toLowerCase(), corr: Array.isArray(v.correcciones) ? v.correcciones : []})).filter(v => v.items.every(i => x.arts[i.cod] || i.desc));
+  x.ventas = ventas.filter(v => !v.anulada_en).map(v => ({id: v.id, fecha: v.fecha, hora: v.hora, items: (v.items || []).map(i => ({cod: i.cod, cant: Number(i.cant || 1), precio: Number(i.precio), lista: i.lista == null ? null : Number(i.lista), ef: i.ef == null ? null : Number(i.ef), desc: i.desc || '', costo: i.costo == null ? null : Number(i.costo), temp: i.temp == null ? null : i.temp})), medio: v.medio, cuotas: v.cuotas, comp: v.comp, nro: v.nro, vendio: v.vendio, cliente: v.cliente, motivo: v.motivo || '', pagos: Array.isArray(v.pagos) ? v.pagos.map(p => ({...p, monto: Number(p.monto)})) : null, tarjeta: v.tarjeta || '', cupon: v.cupon || '', en: v.creado_en || '', hist: !!v.hist, por: (v.creado_por || '').toLowerCase(), corr: Array.isArray(v.correcciones) ? v.correcciones : []})).filter(v => v.items.every(i => x.arts[i.cod] || i.desc));
   cierres.forEach(c => { x.cierres[c.fecha] = {posnet: nn(c.posnet), mp: nn(c.mp), efectivo: nn(c.efectivo), transf: nn(c.transf), estado: c.estado}; });
   cuentas.forEach(c => { const m = {id: c.id, fecha: c.fecha, detalle: c.detalle || '', cargo: nn(c.cargo), pago: nn(c.pago)}; if (c.tipo === 'cliente') (x.ctas.clientes[c.cliente] = x.ctas.clientes[c.cliente] || []).push(m); else (x.ctas[c.tipo] = x.ctas[c.tipo] || []).push(m); });
   x.retiros = retiros.map(r => ({id: r.id, fecha: r.fecha, monto: nn(r.monto)}));
@@ -453,6 +461,7 @@ function textoError(e) {
   if (m.includes('SOLO_ADMIN')) return 'Sólo Analía puede anular ventas.';
   if (m.includes('YA_ANULADA')) return 'Esa venta ya estaba anulada.';
   if (m.includes('NO_SE_BORRA') || m.includes('NO_SE_MODIFICA')) return 'Las ventas no se borran ni se cambian: se anulan desde Caja.';
+  if (m.includes('PAGOS_MAL')) return 'Lo repartido entre las formas de pago no da el total de la venta.';
   if (m.includes('FALTA_MOTIVO')) return 'Cobraste menos que el precio: escribí el motivo del descuento.';
   if (m.includes('FALTA_CLIENTE')) return 'Falta el nombre del cliente.';
   if (m.includes('CAMBIO_A_CUENTA')) return 'En el cambio le queda saldo a favor: tiene que ir a cuenta del cliente.';
@@ -656,7 +665,7 @@ function vAnuladas() {
 }
 function tablaVentas(lista, conMargen, anular) {
   if (!lista.length) return '<p class="empty">Todavía no hay ventas hoy.</p>';
-  return `<div class="tablewrap"><table><thead><tr><th>Hora</th><th>Artículos</th><th>Cobro</th><th>Comprobante</th><th class="num">Total</th>${anular ? '<th></th>' : ''}</tr></thead><tbody>${lista.map(v => `<tr><td class="num">${v.hora}</td><td>${v.items.map(i => { const a = artDe(i); return esc(i.desc || (a.nombre + ' ' + a.color + ' · ' + a.talle)); }).join('<br>')}</td><td>${MEDIOS[v.medio]}${v.medio === 'tarjeta' ? ' · ' + v.cuotas + (v.cuotas === 1 ? ' pago' : ' cuotas') : ''}</td><td class="small">${esc(v.nro)}</td><td class="num">${fmt(totalVenta(v))}</td>${anular ? `<td>${anulando === v.id ? '' : `<button type="button" class="btn small" data-anular="${esc(v.id)}">Anular</button>`}</td>` : ''}</tr>${anular && anulando === v.id ? `<tr><td colspan="6"><div class="row"><input id="anular-motivo" type="text" autocomplete="off" placeholder="Por qué se anula, por ejemplo: me equivoqué de talle" style="flex:1;min-width:220px"><button type="button" class="btn primary" id="anular-ok">Anular ${esc(v.nro)}</button><button type="button" class="btn" id="anular-no">No</button></div><p class="small muted">El artículo vuelve al stock. La venta no se borra: queda en «Ventas anuladas» con quién, cuándo y por qué.${v.medio === 'cuenta' ? ' Al cliente se le acredita lo que se le había cargado.' : ''}</p></td></tr>` : ''}`).join('')}</tbody></table></div>`;
+  return `<div class="tablewrap"><table><thead><tr><th>Hora</th><th>Artículos</th><th>Cobro</th><th>Comprobante</th><th class="num">Total</th>${anular ? '<th></th>' : ''}</tr></thead><tbody>${lista.map(v => `<tr><td class="num">${v.hora}</td><td>${v.items.map(i => { const a = artDe(i); return esc(i.desc || (a.nombre + ' ' + a.color + ' · ' + a.talle)); }).join('<br>')}</td><td>${v.medio === 'mixto' ? pagosDe(v).map(p => esc(nombrePago(p)) + ' ' + fmt(p.monto)).join('<br>') : MEDIOS[v.medio] + (v.medio === 'tarjeta' ? ' · ' + v.cuotas + (v.cuotas === 1 ? ' pago' : ' cuotas') : '')}</td><td class="small">${esc(v.nro)}</td><td class="num">${fmt(totalVenta(v))}</td>${anular ? `<td>${anulando === v.id ? '' : `<button type="button" class="btn small" data-anular="${esc(v.id)}">Anular</button>`}</td>` : ''}</tr>${anular && anulando === v.id ? `<tr><td colspan="6"><div class="row"><input id="anular-motivo" type="text" autocomplete="off" placeholder="Por qué se anula, por ejemplo: me equivoqué de talle" style="flex:1;min-width:220px"><button type="button" class="btn primary" id="anular-ok">Anular ${esc(v.nro)}</button><button type="button" class="btn" id="anular-no">No</button></div><p class="small muted">El artículo vuelve al stock. La venta no se borra: queda en «Ventas anuladas» con quién, cuándo y por qué.${v.medio === 'cuenta' ? ' Al cliente se le acredita lo que se le había cargado.' : ''}</p></td></tr>` : ''}`).join('')}</tbody></table></div>`;
 }
 
 // En la planilla, la seña sigue diciendo lo que se reservó ese día (la plata entró igual); acá se avisa qué par se canceló después.
@@ -695,12 +704,15 @@ function cuentaInfo() {
   const af = aFavor(cli), total = carrito.reduce((s, c) => s + Number(c.precio || 0), 0);
   return `<div class="note">${af ? `${esc(cli)} tiene <b>${fmt(af)}</b> a favor (seña, entrega o cambio). ` : ''}Se le cargan ${fmt(total)} en su cuenta${af ? `: le queda por pagar <b>${fmt(Math.max(0, total - af))}</b>` : ''}.</div>
     <div class="fields"><div class="field"><label for="paga-ahora">Paga ahora</label><input id="paga-ahora" type="text" inputmode="decimal" autocomplete="off" data-monto value="${esc(pago.pagaAhora)}" placeholder="Si no paga nada, vacío"></div>
-    <div class="field"><span class="label">Con qué</span>${segP('pagaMedio', MEDIOS_SENA)}</div></div>`;
+    <div class="field"><span class="label">Con qué</span>${segP('pagaMedio', MEDIOS_SENA)}</div></div>
+    ${(pago.pagaMas || []).map((p, i) => `<div class="fields"><div class="field"><label for="paga-mas-${i}">Y además</label><input id="paga-mas-${i}" type="text" inputmode="decimal" autocomplete="off" data-monto data-pm="${i}" value="${esc(p.monto)}" placeholder="Cuánto"></div>
+    <div class="field"><span class="label">Con qué</span><div class="seg">${MEDIOS_SENA.map(([v, t]) => `<button type="button" data-pm-medio="${v}" data-i="${i}" aria-pressed="${p.medio === v}">${t}</button>`).join('')}<button type="button" class="btn small" data-pm-quitar="${i}">Quitar</button></div></div></div>`).join('')}
+    <div><button type="button" class="btn small" id="pm-mas">Paga con otra forma más</button></div>`;
 }
 function efTarjeta(c, i) {
   const a = S.arts[c.cod];
-  if (!['tarjeta', 'efectivo', 'transferencia'].includes(pago.medio) || !a || !(a.ef > 0) || a.ef >= a.precio - 0.5 || Math.round(Number(c.precio)) === Math.round(a.ef)) return '';
-  return `<div class="small"><button type="button" class="btn small" data-eftar="${i}">Cobrar precio efectivo ${fmt(a.ef)}</button>${pago.medio === 'tarjeta' ? ' <span class="muted">sólo si no hay promo del banco de esa tarjeta</span>' : ''}</div>`;
+  if (!['tarjeta', 'efectivo', 'transferencia', 'mixto'].includes(pago.medio) || !a || !(a.ef > 0) || a.ef >= a.precio - 0.5 || Math.round(Number(c.precio)) === Math.round(a.ef)) return '';
+  return `<div class="small"><button type="button" class="btn small" data-eftar="${i}">Cobrar precio efectivo ${fmt(a.ef)}</button>${medioCarrito() === 'tarjeta' ? ' <span class="muted">sólo si no hay promo del banco de esa tarjeta</span>' : ''}</div>`;
 }
 async function guardarReserva() {
   const cli = pago.resCliente.trim(), sena = num(pago.sena);
@@ -749,6 +761,66 @@ function renderResultados() {
       <div class="talles">${arts.map(x => { const enCarrito = carrito.filter(c => c.cod === x.cod && !c.reserva && !c.dev).length, res = reservadas(x.cod); const quedan = x.stock - res - enCarrito; return `<button type="button" class="talle" data-add="${x.cod}" ${quedan <= 0 ? 'disabled' : ''} aria-label="Agregar talle ${esc(x.talle)}"><b>${esc(x.talle)}</b><small>${quedan <= 0 ? (res ? 'reservado' : 'sin stock') : quedan + ' en stock'}${res && quedan > 0 ? ' · ' + res + ' reserv.' : ''}</small></button>`; }).join('')}</div></div></div>`;
   }).join('');
 }
+// ---------- Varias formas de pago en una venta ----------
+const totalCarrito = () => carrito.reduce((s, c) => s + (c.dev ? -1 : 1) * Math.round(Number(c.precio || 0)), 0);
+const MEDIOS_MIX = [['efectivo', 'Efectivo'], ['tarjeta', 'Tarjeta'], ['transferencia', 'Transferencia'], ['mp', 'Mercado Pago']];
+const pagoNuevo = medio => ({medio, monto: '', tarjeta: 'Visa', cuotas: 6, cupon: ''});
+function pagosMix() { if (!pago.pagos) pago.pagos = [pagoNuevo('efectivo'), pagoNuevo('tarjeta')]; return pago.pagos; }
+const medioCarrito = () => pago.medio === 'mixto' ? medioRef(pagosMix()) : pago.medio;
+// Si queda un solo casillero vacío, ese lleva el resto. ps: los pagos listos para guardar.
+function repartir(total) {
+  const xs = pagosMix(), ms = xs.map(p => String(p.monto).trim() === '' ? null : Math.round(num(p.monto)));
+  const mal = ms.some(m => m !== null && !(m > 0)), puesto = ms.reduce((s, m) => s + (m > 0 ? m : 0), 0), vacios = ms.filter(m => m === null).length, resto = total - puesto;
+  if (vacios === 1 && resto > 0) ms[ms.indexOf(null)] = resto;
+  const ps = xs.map((p, i) => ({medio: p.medio, monto: ms[i], ...(p.medio === 'tarjeta' ? {tarjeta: p.tarjeta, cuotas: p.tarjeta === 'Naranja Z' ? 1 : Number(p.cuotas), ...(String(p.cupon).trim() ? {cupon: String(p.cupon).trim()} : {})} : {})}));
+  const ok = !mal && xs.length > 1 && total > 0.5 && ps.every(p => p.monto > 0) && ps.reduce((s, p) => s + p.monto, 0) === total;
+  return {ps, ok, resto, vacios, mal};
+}
+function feeMixto() { const t = totalCarrito(), r = repartir(t); return r.ok ? r.ps.reduce((s, p) => s + p.monto * feeDe(p), 0) / t : Math.max(...r.ps.map(feeDe)); }
+function mixtoEstado(total) {
+  const r = repartir(total);
+  if (r.ok) return `<div class="note">${r.ps.map(p => `${esc(nombrePago(p))} <b class="num">${fmt(p.monto)}</b>`).join(' + ')} = <b class="num">${fmt(total)}</b></div>`;
+  if (!(total > 0.5)) return '<p class="small muted">Falta el precio.</p>';
+  if (r.mal) return '<div class="note bad">Hay un monto que no está bien.</div>';
+  if (r.resto < 0 || (r.resto === 0 && r.vacios)) return `<div class="note bad">${r.resto < 0 ? `Lo que pusiste se pasa del total por <b class="num">${fmt(-r.resto)}</b>.` : 'Ya está todo el total: quitá la forma que quedó vacía.'}</div>`;
+  if (r.vacios > 1) return `<p class="small muted">Poné cuánto paga con una y la otra se completa sola. ${r.vacios > 2 || r.resto !== total ? `Falta repartir ${fmt(r.resto)}.` : ''}</p>`;
+  return `<div class="note bad">Falta repartir <b class="num">${fmt(r.resto)}</b>.</div>`;
+}
+function mixtoHtml(total) {
+  const xs = pagosMix(), r = repartir(total);
+  const seg = (i, k, ops) => `<div class="seg">${ops.map(([v, t]) => `<button type="button" data-mx="${i}" data-mx-k="${k}" data-val="${v}" aria-pressed="${String(xs[i][k]) === String(v)}">${t}</button>`).join('')}</div>`;
+  return `${xs.map((p, i) => `<div class="card" style="padding:10px;margin:8px 0">
+      <div class="spread"><b>${i + 1}.ª forma</b>${xs.length > 2 ? `<button type="button" class="btn small" data-mx-quitar="${i}">Quitar</button>` : ''}</div>
+      ${seg(i, 'medio', MEDIOS_MIX)}
+      <div class="field" style="max-width:220px;margin-top:8px"><label for="mx-monto-${i}">Cuánto</label><input id="mx-monto-${i}" type="text" inputmode="decimal" autocomplete="off" data-monto data-mx-in="${i}" data-mx-k="monto" value="${esc(p.monto)}" placeholder="${mixtoPh(p, r)}"></div>
+      ${p.medio === 'tarjeta' ? `<div class="field"><span class="label">Tarjeta</span>${seg(i, 'tarjeta', [['Visa', 'Visa'], ['Master', 'Master'], ['Naranja', 'Naranja'], ['Naranja Z', 'Naranja Z'], ['Otra', 'Otra']])}</div>
+      ${p.tarjeta === 'Naranja Z' ? '' : `<div class="field"><span class="label">Cuotas</span>${seg(i, 'cuotas', [[1, '1 pago'], [3, '3'], [6, '6'], [9, '9'], [12, '12'], [18, '18']])}</div>`}
+      <div class="field" style="max-width:260px"><label for="mx-cupon-${i}">N° de cupón</label><input id="mx-cupon-${i}" type="text" autocomplete="off" data-mx-in="${i}" data-mx-k="cupon" value="${esc(p.cupon)}" placeholder="Por ejemplo 175/1823"></div>` : ''}</div>`).join('')}
+    ${xs.length < 5 ? '<div><button type="button" class="btn small" id="mx-mas">Agregar otra forma de pago</button></div>' : ''}
+    <div id="mx-estado" aria-live="polite">${mixtoEstado(total)}</div>`;
+}
+const mixtoPh = (p, r) => String(p.monto).trim() === '' && r.vacios === 1 && r.resto > 0 ? 'El resto: ' + fmt(r.resto) : 'Cuánto paga';
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('[data-mx],[data-mx-quitar],#mx-mas,[data-pm-medio],[data-pm-quitar],#pm-mas'); if (!b) return;
+  if (b.id === 'pm-mas') { (pago.pagaMas = pago.pagaMas || []).push({monto: '', medio: pago.pagaMedio === 'efectivo' ? 'transferencia' : 'efectivo'}); renderCarrito(); const i = $('#paga-mas-' + (pago.pagaMas.length - 1)); if (i) i.focus(); return; }
+  if (b.dataset.pmMedio) { pago.pagaMas[Number(b.dataset.i)].medio = b.dataset.pmMedio; renderCarrito(); return; }
+  if (b.dataset.pmQuitar !== undefined) { pago.pagaMas.splice(Number(b.dataset.pmQuitar), 1); renderCarrito(); return; }
+  const xs = pagosMix();
+  if (b.id === 'mx-mas') xs.push(pagoNuevo(['efectivo', 'transferencia', 'tarjeta', 'mp'].find(m => !xs.some(p => p.medio === m)) || 'tarjeta'));
+  else if (b.dataset.mxQuitar !== undefined) xs.splice(Number(b.dataset.mxQuitar), 1);
+  else { const k = b.dataset.mxK, v = b.dataset.val; xs[Number(b.dataset.mx)][k] = k === 'cuotas' ? Number(v) : v; }
+  renderCarrito();
+});
+document.addEventListener('input', ev => {
+  const t = ev.target; if (!t.dataset) return;
+  if (t.dataset.pm !== undefined) { pago.pagaMas[Number(t.dataset.pm)].monto = t.value; return; }
+  if (t.dataset.mxIn === undefined) return;
+  const xs = pagosMix(); xs[Number(t.dataset.mxIn)][t.dataset.mxK] = t.value; if (t.dataset.mxK !== 'monto') return;
+  const total = totalCarrito(), r = repartir(total), e = $('#mx-estado'), b = $('#confirmar');
+  if (e) e.innerHTML = mixtoEstado(total);
+  xs.forEach((p, i) => { const x = $('#mx-monto-' + i); if (x) x.placeholder = mixtoPh(p, r); });
+  if (b) b.disabled = !ventaLista();
+});
 let claveVis = false, claveSin = '';
 function renderCarrito() {
   if (!carrito.length) { claveVis = false; claveSin = ''; }
@@ -757,14 +829,15 @@ function renderCarrito() {
     box.innerHTML = ultimo; pintarFac(box); return;
   }
   if (!carrito.length && !pago.cambio) { box.innerHTML = cabVenta() + '<p class="empty">Elegí un talle para agregar el artículo a la venta.</p>'; return; }
-  const total = carrito.reduce((s, c) => s + (c.dev ? -1 : 1) * Number(c.precio || 0), 0);
+  const total = totalCarrito();
+  if (pago.cambio && total < 0.5 && pago.medio === 'mixto') pago.medio = 'tarjeta';
   if (pago.cambio && total < -0.5) pago.medio = 'cuenta';
   const lineas = carrito.map((c, i) => {
     if (c.dev) return '';
     const a = S.arts[c.cod], vieja = !esTemp(a), piso = pisoPrecio(a, pago.medio, pago.comp, pago.cuotas);
     const aviso = piso && Number(c.precio) > 0 && Number(c.precio) < piso ? `<div class="small" style="color:var(--bad)">Así se pierde plata: ${pago.medio === 'tarjeta' && pago.cuotas > 1 ? 'en ' + pago.cuotas + ' cuotas' : 'con este medio de pago'} no bajes de ${fmt(piso)}</div>` : vieja ? `<div class="small muted">Mínimo ${fmt(piso)}</div>` : a.precio ? `<div class="small muted">Precio ${fmt(a.precio)}${a.ef ? ' · Efectivo ' + fmt(a.ef) : ''}</div>` : '<div class="small muted">Sin precio en la lista</div>';
     return `<div class="line"><div><b>${esc(a.nombre)}</b> · ${esc(a.color)} · talle ${esc(a.talle)}<div class="cod">${a.cod}</div></div>
-      <div class="field"><label for="precio-${i}" class="small">Precio</label><input id="precio-${i}" type="text" inputmode="decimal" autocomplete="off" data-monto data-precio="${i}" value="${c.precio === '' || c.precio == null ? '' : fmtIn(c.precio)}">${aviso}${webLinea(c, i)}${promoLinea(c, i)}${promoGen(c, i)}${efTarjeta(c, i)}${enDescuento(c) ? `<div class="small" style="color:var(--warn)">${fmt(refPrecio(a, pago.medio) - c.precio)} menos que ${pago.medio === 'efectivo' && a.ef > 0 ? 'el precio de efectivo' : 'la lista'}</div>` : ''}</div>
+      <div class="field"><label for="precio-${i}" class="small">Precio</label><input id="precio-${i}" type="text" inputmode="decimal" autocomplete="off" data-monto data-precio="${i}" value="${c.precio === '' || c.precio == null ? '' : fmtIn(c.precio)}">${aviso}${webLinea(c, i)}${promoLinea(c, i)}${promoGen(c, i)}${efTarjeta(c, i)}${enDescuento(c) ? `<div class="small" style="color:var(--warn)">${fmt(refPrecio(a, medioCarrito()) - c.precio)} menos que ${medioCarrito() === 'efectivo' && a.ef > 0 ? 'el precio de efectivo' : 'la lista'}</div>` : ''}</div>
       <button type="button" class="btn small" data-quitar="${i}" aria-label="Quitar">Quitar</button></div>`;
   }).join('');
   const seg = (campo, ops) => `<div class="seg">${ops.map(([v, t]) => `<button type="button" data-pago="${campo}" data-val="${v}" aria-pressed="${String(pago[campo]) === String(v)}">${t}</button>`).join('')}</div>`;
@@ -772,7 +845,8 @@ function renderCarrito() {
   if (pago.reservar) { box.innerHTML = `<h3>Reserva</h3>${lineas}` + formReserva(); return; }
   const resv = carrito.find(c => c.reserva);
   box.innerHTML = `${cabVenta()}${pago.cambio ? cambioBox(total) : ''}${pago.cambio && carrito.some(c => !c.dev) ? '<h3 style="margin-top:10px">Lo que se lleva</h3>' : ''}${resv ? `<div class="note">Reservado para <b>${esc(resv.cliente)}</b>: la reserva se cierra sola al confirmar.</div>` : ''}${lineas}
-    ${pago.cambio && total < 0.5 ? '' : `<div class="field"><span class="label">${pago.cambio ? 'Cómo paga la diferencia' : 'Cómo paga'}</span>${seg('medio', [['tarjeta', 'Tarjeta'], ['transferencia', 'Transferencia'], ['efectivo', 'Efectivo'], ['mp', 'Mercado Pago'], ['cuenta', 'A cuenta']])}</div>`}
+    ${pago.cambio && total < 0.5 ? '' : `<div class="field"><span class="label">${pago.cambio ? 'Cómo paga la diferencia' : 'Cómo paga'}</span>${seg('medio', [['tarjeta', 'Tarjeta'], ['transferencia', 'Transferencia'], ['efectivo', 'Efectivo'], ['mp', 'Mercado Pago'], ['cuenta', 'A cuenta'], ['mixto', 'Varias formas']])}</div>`}
+    ${pago.medio === 'mixto' ? mixtoHtml(total) : ''}
     ${pago.medio === 'tarjeta' && !(pago.cambio && total < 0.5) ? `<div class="field"><span class="label">Tarjeta</span>${seg('tarjeta', [['Visa', 'Visa'], ['Master', 'Master'], ['Naranja', 'Naranja'], ['Naranja Z', 'Naranja Z'], ['Otra', 'Otra']])}</div>
     ${pago.tarjeta === 'Naranja Z' ? '' : `<div class="field"><span class="label">Cuotas</span>${seg('cuotas', [[1, '1 pago'], [3, '3'], [6, '6'], [9, '9'], [12, '12'], [18, '18']])}</div>`}
     <div class="field" style="max-width:260px"><label for="cupon">N° de cupón</label><input id="cupon" type="text" autocomplete="off" value="${esc(pago.cupon)}" placeholder="Por ejemplo 175/1823"></div>` : ''}
@@ -788,11 +862,11 @@ function renderCarrito() {
 }
 // Descuento: se cobra menos que la lista (o que el precio de efectivo, si paga en efectivo).
 const refPrecio = (a, medio) => (medio === 'efectivo' || medio === 'transferencia') && a.ef > 0 ? a.ef : a.precio;
-const enDescuento = c => { if (c.dev) return false; const a = S.arts[c.cod], r = a ? refPrecio(a, pago.medio) : 0; return r > 0 && Number(c.precio) > 0 && Number(c.precio) < r - 0.5; };
-function ventaLista() { if (pago.cambio && !carrito.some(c => c.dev)) return false; return carrito.every(c => Number(c.precio) > 0) && facLista() && (pago.medio !== 'cuenta' || pago.cliente.trim() || pago.cambio) && (!carrito.some(enDescuento) || pago.motivo.trim().length >= 3); }
+const enDescuento = c => { if (c.dev) return false; const a = S.arts[c.cod], r = a ? refPrecio(a, medioCarrito()) : 0; return r > 0 && Number(c.precio) > 0 && Number(c.precio) < r - 0.5; };
+function ventaLista() { if (pago.cambio && !carrito.some(c => c.dev)) return false; if (pago.medio === 'mixto' && !repartir(totalCarrito()).ok) return false; return carrito.every(c => Number(c.precio) > 0) && facLista() && (pago.medio !== 'cuenta' || pago.cliente.trim() || pago.cambio) && (!carrito.some(enDescuento) || pago.motivo.trim().length >= 3); }
 function descuentosDe(v) {
   if (v.medio === 'analia' || v.medio === 'empleada') return [];
-  return v.items.filter(i => i.lista != null).map(i => { const r = (v.medio === 'efectivo' || v.medio === 'transferencia') && i.ef > 0 ? i.ef : i.lista; return {i, r, d: r - i.precio}; }).filter(x => x.r > 0 && x.d >= 1);
+  return v.items.filter(i => i.lista != null).map(i => { const mp = medioPrecio(v), r = (mp === 'efectivo' || mp === 'transferencia') && i.ef > 0 ? i.ef : i.lista; return {i, r, d: r - i.precio}; }).filter(x => x.r > 0 && x.d >= 1);
 }
 function vDescuentos() {
   const desde = d2s(addDays(HOY, -30));
@@ -811,9 +885,10 @@ async function confirmarVenta() {
   const comp = pago.comp, ahora = new Date();
   const v = {id: (crypto.randomUUID ? crypto.randomUUID() : 'v' + Date.now()), fecha: pago.dia === 'ayer' ? d2s(addDays(HOY, -1)) : d2s(HOY), hora: pago.dia === 'ayer' ? '—' : String(ahora.getHours()).padStart(2, '0') + ':' + String(ahora.getMinutes()).padStart(2, '0'), items, medio: pago.medio, cuotas: pago.medio === 'tarjeta' ? Number(pago.cuotas) : 1, comp, vendio: PERFIL.nombre};
   if (pago.medio === 'tarjeta') { v.tarjeta = pago.tarjeta; if (pago.cupon.trim()) v.cupon = pago.cupon.trim(); if (pago.tarjeta === 'Naranja Z') v.cuotas = 1; }
+  if (pago.medio === 'mixto') v.pagos = repartir(totalVenta(v)).ps;
   if (pago.medio === 'cuenta' || pago.cambio) v.cliente = pago.cliente.trim();
   { const rc = carrito.find(c => c.reserva); if (rc && !v.cliente) v.cliente = rc.cliente; }
-  const conReserva = carrito.some(c => c.reserva), pagaAhora = pago.medio === 'cuenta' ? num(pago.pagaAhora) : NaN, pagaMedio = pago.pagaMedio;
+  const conReserva = carrito.some(c => c.reserva), entregas = pago.medio === 'cuenta' ? [{monto: num(pago.pagaAhora), medio: pago.pagaMedio}, ...(pago.pagaMas || []).map(p => ({monto: num(p.monto), medio: p.medio}))].filter(p => p.monto > 0) : [];
   if (comp === 'A') v.cuit = pago.cuit.trim();
   if (carrito.some(enDescuento) && pago.motivo.trim()) v.motivo = pago.motivo.trim();
   const cl = datosClienta(); if (!v.cliente && cl.nombre && !esLia(cl.nombre)) v.cliente = cl.nombre;
@@ -839,8 +914,8 @@ async function confirmarVenta() {
     (S.ctas.clientes[v.cliente] = S.ctas.clientes[v.cliente] || []).push(m);
     try { const r = await grabar(db.from('cuentas').insert({tipo: 'cliente', cliente: v.cliente, ...m}).select('id').single()); m.id = r.id; } catch (e) {}
   }
-  if (pagaAhora > 0) { try { await grabar(db.from('caja_movs').insert({fecha: v.fecha, hora: v.hora === '—' ? '' : v.hora, tipo: 'sena', medio: pagaMedio, detalle: 'Paga ' + v.nro, cliente: v.cliente, monto: pagaAhora})); } catch (e) { aviso('La venta se guardó, pero no lo que pagó: cargalo en la planilla de caja.', true); } }
-  if (conReserva || pagaAhora > 0 || hayAlta) recargar();
+  if (entregas.length) { try { await grabar(db.from('caja_movs').insert(entregas.map(p => ({fecha: v.fecha, hora: v.hora === '—' ? '' : v.hora, tipo: 'sena', medio: p.medio, detalle: 'Paga ' + v.nro, cliente: v.cliente, monto: p.monto})))); } catch (e) { aviso('La venta se guardó, pero no lo que pagó: cargalo en la planilla de caja.', true); } }
+  if (conReserva || entregas.length || hayAlta) recargar();
   vendiendo = false;
   const fac = comp === 'I' ? '' : `<div data-facv="${esc(v.id)}">${facHtml(v)}</div>`;
   let extra = '';
@@ -848,7 +923,7 @@ async function confirmarVenta() {
     const e = estadoTemporada(), dd = margenVenta(v) / e.gd;
     extra = `<div class="note">${dd >= 0.95 ? `Esta venta pagó <b>${dd.toFixed(1).replace('.', ',')} días</b> más del local.` : dd > 0 ? `Esta venta pagó <b>${Math.round(dd * 24)} horas</b> más del local.` : 'Esta venta no llegó a cubrir su costo.'}${faltaParaResultado().length ? '' : ` Ahora el local está pagado hasta el <b>${fechaLarga(e.pagadoHasta)}</b>.`}</div>`;
   }
-  ultimo = `<h3>Venta registrada</h3><p>${esc(v.nro)}${v.fecha !== d2s(HOY) ? ' · del ' + fechaCorta(v.fecha) : ''}</p><p class="num">${fmt(totalVenta(v))} · ${MEDIOS[v.medio]}${v.medio === 'tarjeta' ? ' en ' + v.cuotas + (v.cuotas === 1 ? ' pago' : ' cuotas') : ''}</p>${fac}${extra}<p class="small muted">Si te equivocaste, ${ROL === 'analia' ? 'la podés anular desde Caja' : 'avisale a Analía para que la anule'}.</p><div><button type="button" class="btn primary" id="otra">Hacer otra venta</button></div>`;
+  ultimo = `<h3>Venta registrada</h3><p>${esc(v.nro)}${v.fecha !== d2s(HOY) ? ' · del ' + fechaCorta(v.fecha) : ''}</p><p class="num">${fmt(totalVenta(v))} · ${esc(medioTxt(v))}</p>${fac}${extra}<p class="small muted">Si te equivocaste, ${ROL === 'analia' ? 'la podés anular desde Caja' : 'avisale a Analía para que la anule'}.</p><div><button type="button" class="btn primary" id="otra">Hacer otra venta</button></div>`;
   if (v.items.some(i => i.cant < 0)) { ultimoCambio = v; ultimo = cambioHecho(v, fac); }
   { const cg = await guardarClienta(cl); if (cg) ultimo = conSeguir(ultimo, cg); }
   carrito = []; pago = {medio: 'tarjeta', tarjeta: 'Visa', cuotas: 6, cupon: '', comp: 'B', cuit: '', cliente: '', dia: 'hoy', motivo: '', reservar: false, resCliente: '', sena: '', senaMedio: 'efectivo', pagaAhora: '', pagaMedio: 'efectivo'};
@@ -866,7 +941,9 @@ const AYUDA_MOV = {
   devolucion: ['Por ejemplo: diferencia por cambio', 'Se descuenta de lo que el cliente tiene a favor en su cuenta.'],
   salida: ['Qué salió de la caja', 'Sólo queda en la planilla.']};
 let movForm = {tipo: 'ingreso', medio: 'efectivo', cliente: '', detalle: '', monto: ''};
+const formaPago1 = p => p.medio === 'tarjeta' ? (p.tarjeta || 'Tarjeta') + (p.tarjeta === 'Naranja Z' ? '' : ' ' + p.cuotas) + (p.cupon ? ' · N° ' + p.cupon : '') : MEDIOS[p.medio];
 function formaPago(v) {
+  if (v.medio === 'mixto') return pagosDe(v).map(p => formaPago1(p) + ': ' + fmt(p.monto)).join('\n');
   if (v.medio === 'tarjeta') return (v.tarjeta || 'Tarjeta') + (v.tarjeta === 'Naranja Z' ? '' : ' ' + v.cuotas) + (v.cupon ? ' · N° ' + v.cupon : '');
   if (v.medio === 'cuenta') return 'A cuenta · ' + (v.cliente || '');
   return MEDIOS[v.medio];
@@ -894,7 +971,7 @@ function vCaja0() {
   const e = esperado(ventasDia, retirosDia, f), c = S.cierres[f] || {}, yaRetiro = retirosDia.reduce((s, r) => s + r.monto, 0);
   const rs = renglonesCaja(f), totE = rs.reduce((s, x) => s + x.ent, 0), totS = rs.reduce((s, x) => s + x.sal, 0), saldo = totE - totS;
   const conMp = Math.abs(e.mp) >= 1 || (c.mp || 0) !== 0;
-  const renglon = x => { const v = x.venta; return `<tr><td>${esc(x.forma)}</td><td>${esc(x.art)}${x.nota ? `<div class="small muted">${esc(x.nota)}</div>` : ''}${v && v.corr && v.corr.length ? notaCorr(v) : ''}</td><td class="num">${x.ent ? fmt(x.ent) : ''}</td><td class="num">${x.sal ? fmt(x.sal) : ''}</td><td class="num">${x.promo ? x.promo + ' %' : ''}</td><td class="num">${fmt(x.tot)}</td>${admin ? `<td>${v && !v.hist && anulando !== v.id ? `<div class="row" style="gap:6px;flex-wrap:nowrap">${v.fecha >= LIA.desde ? `<button type="button" class="btn small" data-sincom="${esc(v.id)}" title="${sinCom(v) ? 'Venta tuya: no suma a la comisión de Lia. Tocá para que vuelva a sumar.' : 'Suma a la comisión de Lia. Tocá si la venta es tuya.'}" style="white-space:nowrap${sinCom(v) ? ';text-decoration:line-through;color:#8a8f8c' : ''}">1 %</button>` : ''}<button type="button" class="btn small" data-corregir="${esc(v.id)}">Corregir</button><button type="button" class="btn small" data-anular="${esc(v.id)}">Anular</button></div>` : ''}</td>` : `<td>${v && puedoCorregir(v) ? `<button type="button" class="btn small" data-corregir="${esc(v.id)}">Corregir</button>` : ''}</td>`}</tr>${v && admin && anulando === v.id ? `<tr><td colspan="7"><div class="row"><input id="anular-motivo" type="text" autocomplete="off" placeholder="Por qué se anula, por ejemplo: me equivoqué de talle" style="flex:1;min-width:220px"><button type="button" class="btn primary" id="anular-ok">Anular ${esc(v.nro)}</button><button type="button" class="btn" id="anular-no">No</button></div><p class="small muted">El artículo vuelve al stock. La venta no se borra: queda en «Ventas anuladas» con quién, cuándo y por qué.${v.medio === 'cuenta' ? ' Al cliente se le acredita lo que se le había cargado.' : ''}</p></td></tr>` : ''}`; };
+  const renglon = x => { const v = x.venta; return `<tr><td>${esc(x.forma).replace(/\n/g, '<br>')}</td><td>${esc(x.art)}${x.nota ? `<div class="small muted">${esc(x.nota)}</div>` : ''}${v && v.corr && v.corr.length ? notaCorr(v) : ''}</td><td class="num">${x.ent ? fmt(x.ent) : ''}</td><td class="num">${x.sal ? fmt(x.sal) : ''}</td><td class="num">${x.promo ? x.promo + ' %' : ''}</td><td class="num">${fmt(x.tot)}</td>${admin ? `<td>${v && !v.hist && anulando !== v.id ? `<div class="row" style="gap:6px;flex-wrap:nowrap">${v.fecha >= LIA.desde ? `<button type="button" class="btn small" data-sincom="${esc(v.id)}" title="${sinCom(v) ? 'Venta tuya: no suma a la comisión de Lia. Tocá para que vuelva a sumar.' : 'Suma a la comisión de Lia. Tocá si la venta es tuya.'}" style="white-space:nowrap${sinCom(v) ? ';text-decoration:line-through;color:#8a8f8c' : ''}">1 %</button>` : ''}<button type="button" class="btn small" data-corregir="${esc(v.id)}">Corregir</button><button type="button" class="btn small" data-anular="${esc(v.id)}">Anular</button></div>` : ''}</td>` : `<td>${v && puedoCorregir(v) ? `<button type="button" class="btn small" data-corregir="${esc(v.id)}">Corregir</button>` : ''}</td>`}</tr>${v && admin && anulando === v.id ? `<tr><td colspan="7"><div class="row"><input id="anular-motivo" type="text" autocomplete="off" placeholder="Por qué se anula, por ejemplo: me equivoqué de talle" style="flex:1;min-width:220px"><button type="button" class="btn primary" id="anular-ok">Anular ${esc(v.nro)}</button><button type="button" class="btn" id="anular-no">No</button></div><p class="small muted">El artículo vuelve al stock. La venta no se borra: queda en «Ventas anuladas» con quién, cuándo y por qué.${v.medio === 'cuenta' ? ' Al cliente se le acredita lo que se le había cargado.' : ''}</p></td></tr>` : ''}`; };
   const fila = (id, nombre, esp, info) => {
     const val = info === undefined || info === null || info === '' ? '' : Number(info);
     const dif = val === '' ? null : val - esp;
@@ -1630,8 +1707,8 @@ function leerMP(filas) {
 // Lo que entra por Mercado Pago se compara con las ventas y señas del sistema cobradas por Mercado Pago o transferencia.
 function marcarVentasMP(filas) {
   const usadas = new Set(BANCO.movs.map(m => m.ref).filter(Boolean));
-  const cands = S.ventas.filter(v => !v.anulada && (v.medio === 'mp' || v.medio === 'transferencia'))
-    .map(v => ({id: 'v:' + v.id, f: v.fecha, m: totalVenta(v), txt: 'Venta del ' + fechaCorta(v.fecha) + (v.cliente ? ' · ' + v.cliente : '') + ' · ' + MEDIOS[v.medio]}))
+  const cands = S.ventas.filter(v => !v.anulada).flatMap(v => pagosDe(v).map((p, k) => ({v, p, k})).filter(({p}) => p.medio === 'mp' || p.medio === 'transferencia'))
+    .map(({v, p, k}) => ({id: 'v:' + v.id + (v.medio === 'mixto' ? ':' + k : ''), f: v.fecha, m: p.monto, txt: 'Venta del ' + fechaCorta(v.fecha) + (v.cliente ? ' · ' + v.cliente : '') + ' · ' + MEDIOS[p.medio] + (v.medio === 'mixto' ? ' (una parte)' : '')}))
     .concat((S.movsCaja || []).filter(x => (x.medio === 'mp' || x.medio === 'transferencia') && (TIPOS_MOV[x.tipo] || ['', 0])[1] > 0)
       .map(x => ({id: 'c:' + x.id, f: x.fecha, m: x.monto, txt: (TIPOS_MOV[x.tipo] || [''])[0] + ' del ' + fechaCorta(x.fecha) + (x.cliente ? ' · ' + x.cliente : '')})));
   for (const m of filas) {
@@ -1980,7 +2057,7 @@ function candidatosPromo() {
 function promoDeHoy(cod) { const h = d2s(HOY); for (const p of S.promos || []) if (p.fecha === h) { const it = p.items.find(x => x.cod === cod); if (it) return {p, it}; } return null; }
 function promoLinea(c, i) {
   const x = promoDeHoy(c.cod); if (!x) return '';
-  const pr = pago.medio === 'efectivo' || pago.medio === 'transferencia' ? x.it.ef : x.it.tar;
+  const mc = medioCarrito(), pr = mc === 'efectivo' || mc === 'transferencia' ? x.it.ef : x.it.tar;
   return `<div class="small"><span style="color:var(--warn)">${esc(x.p.titulo)}: ${fmt(x.it.ef)} efectivo o transferencia · ${fmt(x.it.tar)} con tarjeta${x.p.cuotas > 1 ? ' hasta ' + x.p.cuotas + ' cuotas' : ' en 1 pago'}</span>${Math.round(Number(c.precio)) !== pr ? ` <button type="button" class="btn small" data-promo-dia="${i}">Cobrar ${fmt(pr)}</button>` : ''}</div>`;
 }
 function textoPromo(p) {
@@ -2332,7 +2409,7 @@ document.addEventListener('click', ev => {
   if (b.dataset.prBorrar) { const i = (S.promos || []).findIndex(x => x.id === b.dataset.prBorrar); if (i < 0) return; const [x] = S.promos.splice(i, 1); render(); grabar(db.from('promos').delete().eq('id', x.id)).then(() => aviso('Promo borrada.')).catch(() => {}); return; }
   if (b.dataset.promoDia !== undefined) {
     const c = carrito[Number(b.dataset.promoDia)], x = c && promoDeHoy(c.cod); if (!x) return;
-    c.precio = pago.medio === 'efectivo' || pago.medio === 'transferencia' ? x.it.ef : x.it.tar;
+    c.precio = ['efectivo', 'transferencia'].includes(medioCarrito()) ? x.it.ef : x.it.tar;
     const m = x.p.titulo, prev = pago.motivo.trim(); if (!prev) pago.motivo = m; else if (!prev.split(' + ').includes(m)) pago.motivo = prev + ' + ' + m;
     renderCarrito(); return;
   }
@@ -2413,7 +2490,7 @@ function agregarDevuelto() {
 function cambioHecho(v, fac) {
   const tv = totalVenta(v), dev = v.items.filter(i => i.cant < 0).reduce((s, i) => s + i.precio, 0), lleva = dev + tv;
   return `<h3>Cambio registrado</h3><p>${esc(v.nro)} · ${esc(v.cliente)}</p><p>Devolvió ${fmt(dev)}${lleva > 0.5 ? ` · se llevó ${fmt(lleva)}` : ''}</p>
-    ${tv > 0.5 ? `<p class="num">Pagó la diferencia: ${fmt(tv)} · ${MEDIOS[v.medio]}${v.medio === 'tarjeta' ? ' en ' + v.cuotas + (v.cuotas === 1 ? ' pago' : ' cuotas') : ''}</p>${fac}` : tv < -0.5 ? (esVale(v.cliente) ? `<div class="note">Le quedaron <b>${fmt(-tv)}</b> a favor en el <b>${esc(v.cliente)}</b>, al portador. Imprimilo y dáselo. Cuando vuelva con el vale, vendele «A cuenta» a «${esc(v.cliente)}».</div>` : `<div class="note">Le quedaron <b>${fmt(-tv)}</b> a favor en su cuenta. Lo usa cuando quiera: vendele «A cuenta» a su nombre.</div>`) : '<p>Quedó justo: no pagó nada.</p>'}
+    ${tv > 0.5 ? `<p class="num">Pagó la diferencia: ${fmt(tv)} · ${esc(medioTxt(v))}</p>${fac}` : tv < -0.5 ? (esVale(v.cliente) ? `<div class="note">Le quedaron <b>${fmt(-tv)}</b> a favor en el <b>${esc(v.cliente)}</b>, al portador. Imprimilo y dáselo. Cuando vuelva con el vale, vendele «A cuenta» a «${esc(v.cliente)}».</div>` : `<div class="note">Le quedaron <b>${fmt(-tv)}</b> a favor en su cuenta. Lo usa cuando quiera: vendele «A cuenta» a su nombre.</div>`) : '<p>Quedó justo: no pagó nada.</p>'}
     <div class="row">${tv < -0.5 ? `<button type="button" class="btn primary" data-vale="${esc(v.cliente)}">Imprimir vale</button>` : ''}<button type="button" class="btn${tv < -0.5 ? '' : ' primary'}" id="otra">Hacer otra venta</button></div>`;
 }
 function imprimirVale(cli) {
@@ -2684,7 +2761,7 @@ function htmlFactura(d) {
     <div class="der"><h1>FACTURA</h1><p><b>Punto de Venta:</b> ${String(c.pto_vta).padStart(5, '0')} &nbsp; <b>Comp. Nro:</b> ${String(c.numero).padStart(8, '0')}</p><p><b>Fecha de Emisión:</b> ${fch(c.fecha)}</p>
       <p><b>CUIT:</b> ${esc(e.cuit || '')}</p><p><b>Ingresos Brutos:</b> ${esc(e.iibb || '')}</p><p><b>Fecha de Inicio de Actividades:</b> ${esc(e.inicio || '')}</p></div></div>
   <div class="rec"><p>${docTxt || '&nbsp;'}</p><p><b>Apellido y Nombre / Razón Social:</b> ${esc(c.receptor || '')}</p>
-    <p><b>Condición frente al IVA:</b> ${condIva}</p><p><b>Domicilio:</b> ${esc(c.domicilio || '')}</p><p><b>Condición de venta:</b> ${esc(d.condVenta || '')}</p></div>
+    <p><b>Condición frente al IVA:</b> ${condIva}</p><p><b>Domicilio:</b> ${esc(c.domicilio || '')}</p><p><b>Condición de venta:</b> ${esc(condVentaDe(c, d))}</p></div>
   <table class="it"><thead><tr><th>Código</th><th>Producto / Servicio</th><th class="n">Cantidad</th><th>U. Medida</th><th class="n">Precio Unit.</th><th class="n">Subtotal</th></tr></thead><tbody>${filas}</tbody></table>
   <div class="tot"><table>${totales}</table></div>
   ${A ? '' : `<div class="transp"><b>Régimen de Transparencia Fiscal al Consumidor (Ley 27.743)</b><br>IVA Contenido: $ ${n2(c.iva)}</div>`}
@@ -3308,19 +3385,30 @@ function avisoCorrecciones() {
     <div class="tablewrap"><table><tbody>${xs.map(({v, c}) => `<tr><td><b>${esc(v.nro)}</b> · ${esc(v.items.map(artPlanilla).join(' / '))}<div class="small muted">${esc(textoCorr(v, c))}</div></td><td class="num">${fmt(totalVenta(v))}</td></tr>`).join('')}</tbody></table></div>
     <p class="small muted">Lia puede corregir el precio de sus ventas del mismo día. Queda anotado en la planilla de caja de ese día.</p></section>`;
 }
+// La función de ARCA conoce una sola forma de pago; si la venta tiene varias, la impresión las nombra todas.
+function condVentaDe(c, d) { const v = c && c.venta_id && S.ventas.find(x => String(x.id) === String(c.venta_id)); return v && v.medio === 'mixto' ? pagosDe(v).map(p => p.medio === 'efectivo' ? 'Contado' : p.medio === 'transferencia' ? 'Transferencia bancaria' : nombrePago(p)).join(' + ') : d.condVenta || ''; }
 function modalCorregir() {
   const v = corrigiendo && S.ventas.find(x => x.id === corrigiendo); if (!v) return '';
-  const ef = v.medio === 'efectivo' || v.medio === 'transferencia', ref = i => ef && i.ef > 0 ? i.ef : i.lista;
+  const ef = ['efectivo', 'transferencia'].includes(medioPrecio(v)), ref = i => ef && i.ef > 0 ? i.ef : i.lista;
   return `<div class="modal-fondo"><section class="card modal" role="dialog" aria-modal="true" aria-labelledby="cor-titulo">
-    <div class="spread"><div><h3 id="cor-titulo">Corregir el precio de ${esc(v.nro)}</h3><div class="small muted">${fechaLarga(s2d(v.fecha))}${v.hora && v.hora !== '—' ? ' · ' + esc(v.hora) : ''} · ${MEDIOS[v.medio]}${v.medio === 'tarjeta' ? ' en ' + v.cuotas + (v.cuotas === 1 ? ' pago' : ' cuotas') : ''}</div></div><button type="button" class="btn" id="cor-cerrar">Cerrar</button></div>
+    <div class="spread"><div><h3 id="cor-titulo">Corregir el precio de ${esc(v.nro)}</h3><div class="small muted">${fechaLarga(s2d(v.fecha))}${v.hora && v.hora !== '—' ? ' · ' + esc(v.hora) : ''} · ${esc(medioTxt(v))}</div></div><button type="button" class="btn" id="cor-cerrar">Cerrar</button></div>
     ${v.items.map((i, k) => { const a = artDe(i), r = ref(i); return `<div class="fields" style="align-items:end"><div class="field"><div><b>${esc(a.nombre)}</b> · ${esc(a.color)} · talle ${esc(a.talle)}</div><div class="small muted">${r > 0 ? (ef && i.ef > 0 ? 'Precio de efectivo ' : 'Precio de lista ') + fmt(r) + ' · ' : ''}Se cobró ${fmt(i.precio)}</div></div>
       <div class="field" style="max-width:180px"><label for="cor-p-${k}">Precio correcto</label><input id="cor-p-${k}" type="text" inputmode="decimal" autocomplete="off" data-monto value="${fmtIn(i.precio)}"></div>
       ${r > 0 && Math.round(r) !== Math.round(i.precio) ? `<div class="field" style="flex:0 0 auto"><button type="button" class="btn small" data-cor-ref="${k}" data-val="${fmtIn(r)}">Poner ${fmt(r)}</button></div>` : ''}</div>`; }).join('')}
+    ${v.medio === 'mixto' ? `<div class="fields" style="align-items:end">${pagosDe(v).map((p, k) => `<div class="field"><label for="cor-g-${k}">${esc(nombrePago(p))}</label><input id="cor-g-${k}" type="text" inputmode="decimal" autocomplete="off" data-monto data-cor-g="${k}" value="${fmtIn(p.monto)}"></div>`).join('')}</div><p class="small muted">Lo que pagó con cada forma. Al cambiar el precio, la diferencia va sola a la última; corregilo si fue en otra.</p>` : ''}
     <div class="field"><label for="cor-motivo">Motivo del descuento <span class="small muted">(sólo si queda más barato que el precio)</span></label><input id="cor-motivo" type="text" autocomplete="off" value="${esc(v.motivo || '')}"></div>
     <div class="row"><button type="button" class="btn primary" id="cor-ok">Guardar la corrección</button></div>
     <p class="small muted">Cambia el precio de la venta y la planilla de ese día. Queda anotado quién lo corrigió, cuándo y el precio anterior.${v.medio === 'cuenta' ? ' A la clienta se le ajusta la cuenta con la diferencia.' : ''} Si ya hiciste la factura, esto no la cambia. Para cambiar el artículo o la forma de pago, anulá la venta y cargala de nuevo.</p>
   </section></div>`;
 }
+function ajustarPagosCor() {
+  const v = S.ventas.find(x => x.id === corrigiendo); if (!v || v.medio !== 'mixto') return;
+  const gs = [...document.querySelectorAll('[data-cor-g]')], ps = v.items.map((_, k) => Math.round(num(($('#cor-p-' + k) || {}).value)));
+  if (!gs.length || ps.some(p => !(p > 0))) return;
+  const total = v.items.reduce((s, i, k) => s + i.cant * ps[k], 0), otros = gs.slice(0, -1).reduce((s, g) => s + (num(g.value) || 0), 0), ult = Math.round(total - otros);
+  if (ult > 0) gs[gs.length - 1].value = fmtIn(ult);
+}
+document.addEventListener('input', ev => { if (/^cor-p-\d+$/.test(ev.target.id || '')) ajustarPagosCor(); });
 async function corregirVenta(b) {
   const v = S.ventas.find(x => x.id === corrigiendo); if (!v) return;
   const ps = v.items.map((_, k) => Math.round(num(($('#cor-p-' + k) || {}).value)));
@@ -3328,9 +3416,11 @@ async function corregirVenta(b) {
   const mi = $('#cor-motivo'), motivo = mi ? mi.value.trim() : '';
   const nv = {...v, items: v.items.map((i, k) => ({...i, precio: ps[k]}))}, conDesc = descuentosDe(nv).length > 0;
   if (conDesc && motivo.length < 3) { aviso('Queda con descuento: escribí el motivo.', true); if (mi) mi.focus(); return; }
-  if (ps.every((p, k) => p === Math.round(v.items[k].precio)) && (conDesc ? motivo : '') === (v.motivo || '')) { cerrarCta(); return; }
+  const gs = v.medio === 'mixto' ? pagosDe(v).map((_, k) => Math.round(num(($('#cor-g-' + k) || {}).value))) : null;
+  if (gs && (gs.some(g => !(g > 0)) || gs.reduce((s, g) => s + g, 0) !== totalVenta(nv))) { aviso(`Lo que pagó con cada forma tiene que sumar ${fmt(totalVenta(nv))}.`, true); return; }
+  if (ps.every((p, k) => p === Math.round(v.items[k].precio)) && (conDesc ? motivo : '') === (v.motivo || '') && (!gs || gs.every((g, k) => g === pagosDe(v)[k].monto))) { cerrarCta(); return; }
   b.disabled = true;
-  try { await grabar(db.rpc('corregir_venta', {p_id: v.id, p_precios: ps, p_motivo: conDesc ? motivo : ''})); } catch (e) { b.disabled = false; return; }
+  try { await grabar(db.rpc('corregir_venta', {p_id: v.id, p_precios: ps, p_motivo: conDesc ? motivo : '', ...(gs ? {p_pagos: gs} : {})})); } catch (e) { b.disabled = false; return; }
   const cerrada = S.cierres[v.fecha] && S.cierres[v.fecha].estado;
   corrigiendo = null; if (document.activeElement) document.activeElement.blur();
   await recargar();
@@ -3511,7 +3601,7 @@ document.addEventListener('click', ev => {
   if (t.dataset.pago) { const v = t.dataset.val; pago[t.dataset.pago] = t.dataset.pago === 'cuotas' ? Number(v) : v; if (t.dataset.pago === 'medio') { if (v === 'efectivo') pago.comp = 'I'; else if (pago.comp === 'I') pago.comp = 'B'; } renderCarrito(); return; }
   if (t.dataset.corregir) { corrigiendo = t.dataset.corregir; render(); setTimeout(() => { const i = $('#cor-p-0'); if (i) { i.focus(); i.select(); } }, 0); return; }
   if (t.id === 'cor-cerrar') { cerrarCta(); return; }
-  if (t.dataset.corRef !== undefined) { const i = $('#cor-p-' + t.dataset.corRef); if (i) { i.value = t.dataset.val; i.focus(); } return; }
+  if (t.dataset.corRef !== undefined) { const i = $('#cor-p-' + t.dataset.corRef); if (i) { i.value = t.dataset.val; ajustarPagosCor(); i.focus(); } return; }
   if (t.id === 'cor-ok') { corregirVenta(t); return; }
   if (t.dataset.anular) { anulando = t.dataset.anular; render(); const i = $('#anular-motivo'); if (i) i.focus(); return; }
   if (t.id === 'anular-no') { anulando = null; render(); return; }
@@ -3547,8 +3637,8 @@ document.addEventListener('click', ev => {
   if (t.id === 'res-guardar') { guardarReserva(); return; }
   if (t.dataset.eftar !== undefined) {
     const c = carrito[Number(t.dataset.eftar)], a = c && S.arts[c.cod]; if (!a) return;
-    c.precio = a.ef; if (pago.medio !== 'tarjeta') { renderCarrito(); return; }
-    const m = 'Precio efectivo con tarjeta (sin promo del banco)', prev = pago.motivo.trim();
+    c.precio = a.ef; if (medioCarrito() !== 'tarjeta') { renderCarrito(); return; }
+    const m = pago.medio === 'mixto' ? 'Precio efectivo, paga una parte con ' + (pago.pagos.some(p => p.medio === 'tarjeta') ? 'tarjeta' : 'Mercado Pago') : 'Precio efectivo con tarjeta (sin promo del banco)', prev = pago.motivo.trim();
     if (!prev) pago.motivo = m; else if (!prev.split(' + ').includes(m)) pago.motivo = prev + ' + ' + m;
     renderCarrito(); return;
   }
