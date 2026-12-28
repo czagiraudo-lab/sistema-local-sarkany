@@ -294,9 +294,10 @@ const artDe = i => { const a = S.arts[i.cod]; if (i.costo == null && a) return a
 const pagosDe = v => v.medio === 'mixto' && Array.isArray(v.pagos) && v.pagos.length ? v.pagos : [{medio: v.medio, monto: totalVenta(v), tarjeta: v.tarjeta, cuotas: v.cuotas, cupon: v.cupon}];
 const feeDe = p => p.medio === 'tarjeta' ? ARANCEL + (CF[p.cuotas] || 0) : p.medio === 'mp' ? MPFEE : 0;
 function comision(v) { return pagosDe(v).reduce((s, p) => s + p.monto * feeDe(p), 0); }
-// El precio de efectivo vale si todo se paga en efectivo o transferencia; si una parte va con tarjeta o Mercado Pago, se compara con la lista.
+// Con varias formas, el precio lo deciden ellas (Pablo, 28/12): cobrar el de efectivo nunca pide motivo, vaya con lo que vaya el resto.
+// medioRef sólo se usa para sugerir el precio de una promo del día.
 const medioRef = ps => ps.every(p => p.medio === 'efectivo' || p.medio === 'transferencia') ? 'efectivo' : 'tarjeta';
-const medioPrecio = v => v.medio === 'mixto' ? medioRef(pagosDe(v)) : v.medio;
+const medioPrecio = v => v.medio === 'mixto' ? 'efectivo' : v.medio;
 const nombrePago = p => p.medio === 'tarjeta' ? (p.tarjeta || 'Tarjeta') + (p.tarjeta === 'Naranja Z' ? '' : Number(p.cuotas) > 1 ? ' en ' + p.cuotas + ' cuotas' : ' en 1 pago') : MEDIOS[p.medio];
 const medioTxt = v => v.medio === 'mixto' ? pagosDe(v).map(p => nombrePago(p) + ' ' + fmt(p.monto)).join(' + ') : MEDIOS[v.medio] + (v.medio === 'tarjeta' ? ' en ' + v.cuotas + (Number(v.cuotas) === 1 ? ' pago' : ' cuotas') : '');
 const esVentaReal = v => v.medio !== 'analia';
@@ -766,7 +767,8 @@ const totalCarrito = () => carrito.reduce((s, c) => s + (c.dev ? -1 : 1) * Math.
 const MEDIOS_MIX = [['efectivo', 'Efectivo'], ['tarjeta', 'Tarjeta'], ['transferencia', 'Transferencia'], ['mp', 'Mercado Pago']];
 const pagoNuevo = medio => ({medio, monto: '', tarjeta: 'Visa', cuotas: 6, cupon: ''});
 function pagosMix() { if (!pago.pagos) pago.pagos = [pagoNuevo('efectivo'), pagoNuevo('tarjeta')]; return pago.pagos; }
-const medioCarrito = () => pago.medio === 'mixto' ? medioRef(pagosMix()) : pago.medio;
+const medioCarrito = () => pago.medio === 'mixto' ? 'efectivo' : pago.medio;
+const medioPromo = () => pago.medio === 'mixto' ? medioRef(pagosMix()) : pago.medio;
 // Si queda un solo casillero vacío, ese lleva el resto. ps: los pagos listos para guardar.
 function repartir(total) {
   const xs = pagosMix(), ms = xs.map(p => String(p.monto).trim() === '' ? null : Math.round(num(p.monto)));
@@ -2057,7 +2059,7 @@ function candidatosPromo() {
 function promoDeHoy(cod) { const h = d2s(HOY); for (const p of S.promos || []) if (p.fecha === h) { const it = p.items.find(x => x.cod === cod); if (it) return {p, it}; } return null; }
 function promoLinea(c, i) {
   const x = promoDeHoy(c.cod); if (!x) return '';
-  const mc = medioCarrito(), pr = mc === 'efectivo' || mc === 'transferencia' ? x.it.ef : x.it.tar;
+  const mc = medioPromo(), pr = mc === 'efectivo' || mc === 'transferencia' ? x.it.ef : x.it.tar;
   return `<div class="small"><span style="color:var(--warn)">${esc(x.p.titulo)}: ${fmt(x.it.ef)} efectivo o transferencia · ${fmt(x.it.tar)} con tarjeta${x.p.cuotas > 1 ? ' hasta ' + x.p.cuotas + ' cuotas' : ' en 1 pago'}</span>${Math.round(Number(c.precio)) !== pr ? ` <button type="button" class="btn small" data-promo-dia="${i}">Cobrar ${fmt(pr)}</button>` : ''}</div>`;
 }
 function textoPromo(p) {
@@ -2409,7 +2411,7 @@ document.addEventListener('click', ev => {
   if (b.dataset.prBorrar) { const i = (S.promos || []).findIndex(x => x.id === b.dataset.prBorrar); if (i < 0) return; const [x] = S.promos.splice(i, 1); render(); grabar(db.from('promos').delete().eq('id', x.id)).then(() => aviso('Promo borrada.')).catch(() => {}); return; }
   if (b.dataset.promoDia !== undefined) {
     const c = carrito[Number(b.dataset.promoDia)], x = c && promoDeHoy(c.cod); if (!x) return;
-    c.precio = ['efectivo', 'transferencia'].includes(medioCarrito()) ? x.it.ef : x.it.tar;
+    c.precio = ['efectivo', 'transferencia'].includes(medioPromo()) ? x.it.ef : x.it.tar;
     const m = x.p.titulo, prev = pago.motivo.trim(); if (!prev) pago.motivo = m; else if (!prev.split(' + ').includes(m)) pago.motivo = prev + ' + ' + m;
     renderCarrito(); return;
   }
@@ -3638,7 +3640,7 @@ document.addEventListener('click', ev => {
   if (t.dataset.eftar !== undefined) {
     const c = carrito[Number(t.dataset.eftar)], a = c && S.arts[c.cod]; if (!a) return;
     c.precio = a.ef; if (medioCarrito() !== 'tarjeta') { renderCarrito(); return; }
-    const m = pago.medio === 'mixto' ? 'Precio efectivo, paga una parte con ' + (pago.pagos.some(p => p.medio === 'tarjeta') ? 'tarjeta' : 'Mercado Pago') : 'Precio efectivo con tarjeta (sin promo del banco)', prev = pago.motivo.trim();
+    const m = 'Precio efectivo con tarjeta (sin promo del banco)', prev = pago.motivo.trim();
     if (!prev) pago.motivo = m; else if (!prev.split(' + ').includes(m)) pago.motivo = prev + ' + ' + m;
     renderCarrito(); return;
   }
