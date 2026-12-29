@@ -416,7 +416,7 @@ async function cargar() {
   x.anuladas = ventas.filter(v => v.anulada_en).map(v => ({id: v.id, nro: v.nro, fecha: v.fecha, hora: v.hora, vendio: v.vendio, items: v.items || [], en: v.anulada_en, por: v.anulada_por, motivo: v.anulada_motivo}));
   x.ventas = ventas.filter(v => !v.anulada_en).map(v => ({id: v.id, fecha: v.fecha, hora: v.hora, items: (v.items || []).map(i => ({cod: i.cod, cant: Number(i.cant || 1), precio: Number(i.precio), lista: i.lista == null ? null : Number(i.lista), ef: i.ef == null ? null : Number(i.ef), desc: i.desc || '', costo: i.costo == null ? null : Number(i.costo), temp: i.temp == null ? null : i.temp})), medio: v.medio, cuotas: v.cuotas, comp: v.comp, nro: v.nro, vendio: v.vendio, cliente: v.cliente, motivo: v.motivo || '', pagos: Array.isArray(v.pagos) ? v.pagos.map(p => ({...p, monto: Number(p.monto)})) : null, tarjeta: v.tarjeta || '', cupon: v.cupon || '', en: v.creado_en || '', hist: !!v.hist, por: (v.creado_por || '').toLowerCase(), corr: Array.isArray(v.correcciones) ? v.correcciones : []})).filter(v => v.items.every(i => x.arts[i.cod] || i.desc));
   cierres.forEach(c => { x.cierres[c.fecha] = {posnet: nn(c.posnet), mp: nn(c.mp), efectivo: nn(c.efectivo), transf: nn(c.transf), estado: c.estado}; });
-  cuentas.forEach(c => { const m = {id: c.id, fecha: c.fecha, detalle: c.detalle || '', cargo: nn(c.cargo), pago: nn(c.pago)}; if (c.tipo === 'cliente') (x.ctas.clientes[c.cliente] = x.ctas.clientes[c.cliente] || []).push(m); else (x.ctas[c.tipo] = x.ctas[c.tipo] || []).push(m); });
+  cuentas.forEach(c => { const m = {id: c.id, venta: c.venta_id || null, fecha: c.fecha, detalle: c.detalle || '', cargo: nn(c.cargo), pago: nn(c.pago)}; if (c.tipo === 'cliente') (x.ctas.clientes[c.cliente] = x.ctas.clientes[c.cliente] || []).push(m); else (x.ctas[c.tipo] = x.ctas[c.tipo] || []).push(m); });
   x.retiros = retiros.map(r => ({id: r.id, fecha: r.fecha, monto: nn(r.monto)}));
   x.usos = usos.map(u => ({id: u.id, fecha: u.fecha, monto: nn(u.monto), destino: u.destino, detalle: u.detalle || ''}));
   x.gastos = gastos.map(g => ({id: g.id, fecha: g.fecha, concepto: g.concepto, monto: nn(g.monto), tipo: g.tipo, mes: g.mes}));
@@ -1967,11 +1967,15 @@ function vGastos() {
 }
 
 function saldo(movs) { return movs.reduce((s, m) => s + m.cargo - m.pago, 0); }
-function tablaMovs(movs) {
+// Botón «Anular» en lo que se llevaron Analía o Lia: sólo lo ve Analía.
+const retiroDe = m => ROL === 'analia' && m.venta && S.ventas.find(v => v.id === m.venta && (v.medio === 'analia' || v.medio === 'empleada'));
+const celdaRetiro = m => { const v = retiroDe(m); return `<td>${v && anulando !== v.id ? `<button type="button" class="btn small" data-anular="${esc(v.id)}">Anular</button>` : ''}</td>`; };
+const filaRetiro = m => { const v = retiroDe(m); return v && anulando === v.id ? `<tr><td colspan="6"><div class="row"><input id="anular-motivo" type="text" autocomplete="off" placeholder="Por qué se anula, por ejemplo: me equivoqué de artículo" style="flex:1;min-width:220px"><button type="button" class="btn primary" id="anular-ok">Anular ${esc(v.nro)}</button><button type="button" class="btn" id="anular-no">No</button></div><p class="small muted">El artículo vuelve al stock y se saca de la cuenta. Queda anotado en Caja del día, en «Ventas anuladas».</p></td></tr>` : ''; };
+function tablaMovs(movs, conAnular) {
   if (!movs.length) return '<p class="empty">Sin movimientos.</p>';
   let acc = 0;
-  const filas = [...movs].sort((a, b) => a.fecha < b.fecha ? -1 : 1).map(m => { acc += m.cargo - m.pago; return `<tr><td>${fechaCorta(m.fecha)}</td><td>${esc(m.detalle)}</td><td class="num">${m.cargo ? fmt(m.cargo) : ''}</td><td class="num">${m.pago ? fmt(m.pago) : ''}</td><td class="num">${fmt(acc)}</td></tr>`; }).reverse();
-  return `<div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Detalle</th><th class="num">Debe</th><th class="num">Pagó</th><th class="num">Saldo</th></tr></thead><tbody>${filas.join('')}</tbody></table></div>`;
+  const filas = [...movs].sort((a, b) => a.fecha < b.fecha ? -1 : 1).map(m => { acc += m.cargo - m.pago; return `<tr><td>${fechaCorta(m.fecha)}</td><td>${esc(m.detalle)}</td><td class="num">${m.cargo ? fmt(m.cargo) : ''}</td><td class="num">${m.pago ? fmt(m.pago) : ''}</td><td class="num">${fmt(acc)}</td>${conAnular ? celdaRetiro(m) : ''}</tr>${conAnular ? filaRetiro(m) : ''}`; }).reverse();
+  return `<div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Detalle</th><th class="num">Debe</th><th class="num">Pagó</th><th class="num">Saldo</th>${conAnular ? '<th></th>' : ''}</tr></thead><tbody>${filas.join('')}</tbody></table></div>`;
 }
 let emiTodo = false;
 const fechaAnio = s => { const [y, m, d] = s.split('-'); return +d + '/' + +m + '/' + y; };
@@ -2583,8 +2587,8 @@ function vLia() {
     <div class="field"><label for="lia-redes-desde">Desde</label><select id="lia-redes-desde">${[0, 1, 2].map(i => { const d = new Date(HOY.getFullYear(), HOY.getMonth() + i, 1); return `<option value="${d2s(d).slice(0, 7)}">${MESES_N[d.getMonth()]} ${d.getFullYear()}</option>`; }).join('')}</select></div>
     <div class="field" style="align-self:end"><button type="button" class="btn" id="lia-redes-ok">Cambiar</button></div></div>
     <p class="small muted">Los meses anteriores quedan con el monto que tenían.</p></section>
-  <section class="card"><h3>Movimientos</h3>${filas.length ? `<div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Detalle</th><th class="num">Se llevó</th><th class="num">Ganó</th><th class="num">Saldo</th></tr></thead><tbody>
-    ${filas.map(({m, s}) => `<tr><td>${fechaCorta(m.fecha)}</td><td>${esc(m.detalle)}</td><td class="num">${m.cargo ? fmt(m.cargo) : ''}</td><td class="num">${m.pago ? fmt(m.pago) : ''}</td><td class="num">${sal(s)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Sin movimientos.</p>'}
+  <section class="card"><h3>Movimientos</h3>${filas.length ? `<div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Detalle</th><th class="num">Se llevó</th><th class="num">Ganó</th><th class="num">Saldo</th><th></th></tr></thead><tbody>
+    ${filas.map(({m, s}) => `<tr><td>${fechaCorta(m.fecha)}</td><td>${esc(m.detalle)}</td><td class="num">${m.cargo ? fmt(m.cargo) : ''}</td><td class="num">${m.pago ? fmt(m.pago) : ''}</td><td class="num">${sal(s)}</td>${celdaRetiro(m)}</tr>${filaRetiro(m)}`).join('')}</tbody></table></div>` : '<p class="empty">Sin movimientos.</p>'}
     <p class="small muted">Lo único que le suma a favor es la comisión (1 % de lo que vende el local en el mes, salvo las ventas que marques como tuyas con «1 %» en la Caja del día) y el bono por las redes (hoy ${fmt(bonoDe(d2s(HOY).slice(0, 7)))} por mes; el de diciembre 2026 se pagó aparte), más los bonos extra que le anotes. El bono entra el 1 de cada mes y la comisión va sumando con cada venta. Se calculan solos: si se anula una venta, la comisión se corrige sola.</p></section>`;
 }
 document.addEventListener('click', async ev => {
@@ -3297,7 +3301,7 @@ document.addEventListener('click', ev => {
   agregarAlta();
 });
 ['input', 'change'].forEach(t => document.addEventListener(t, ev => { const e = ev.target; if (e && e.dataset && e.dataset.ad && altaDev) altaDev[e.dataset.ad] = e.value; }));
-function opcionesArts() { return Object.values(S.arts).filter(a => a.stock > 0).sort((a, b) => a.nombre.localeCompare(b.nombre)).map(a => `<option value="${a.cod}">${esc(a.nombre + ' · ' + a.color + ' · ' + a.talle)}</option>`).join(''); }
+function opcionesArts() { return '<option value="">Elegí el artículo</option>' + Object.values(S.arts).filter(a => a.stock > 0).sort((a, b) => a.nombre.localeCompare(b.nombre)).map(a => `<option value="${a.cod}">${esc(a.nombre + ' · ' + a.color + ' · ' + a.talle)}</option>`).join(''); }
 function vCuentas() {
   if (ROL !== 'analia' && ctaTab !== 'mia') ctaTab = 'clientes';
   const tabs = ROL !== 'analia' ? `<div class="seg">${[['clientes', 'Clientes'], ['mia', 'Mi cuenta']].map(([k, t]) => `<button type="button" data-cta="${k}" aria-pressed="${ctaTab === k}">${t}</button>`).join('')}</div>` : ROL === 'analia' ? `<div class="seg">${[['clientes', 'Clientes'], ['empleada', 'Lia'], ['analia', 'Analía'], ['emilio', 'Don Emilio']].map(([k, t]) => `<button type="button" data-cta="${k}" aria-pressed="${ctaTab === k}">${t}</button>`).join('')}</div>` : '';
@@ -3343,7 +3347,7 @@ function vCuentas() {
       <div><div class="label">Sueldo que ya cobraste</div><div class="big num">${fmt(efectivo)}</div></div>
       <div><div class="label">Mercadería al costo</div><div class="big num">${fmt(merca)}</div></div>
       <div><div class="label">Te queda por cobrar este mes</div><div class="big num">${fmt(su - efectivo - merca)}</div></div></div>
-      ${tablaMovs(S.ctas.analia)}
+      ${tablaMovs(S.ctas.analia, true)}
       <div class="fields"><div class="field"><label for="an-art">Me llevo (al costo)</label><select id="an-art">${opcionesArts()}</select></div>
       <div class="field" style="align-self:end"><button type="button" class="btn primary" id="an-lleva">Anotar</button></div></div>
       <div class="row"><div class="field" style="max-width:220px"><label for="an-aporte">Plata que ponés de afuera</label><input id="an-aporte" type="text" inputmode="decimal" autocomplete="off" data-monto></div><button type="button" class="btn" id="an-aportar" style="align-self:end">Anotar aporte</button></div>
@@ -3358,7 +3362,7 @@ async function retiroMerca(quien, cod, precio) {
   v.nro = fila.nro; v.en = new Date().toISOString(); a.stock--; S.ventas.push(v);
   const m = {fecha: v.fecha, detalle: a.nombre + ' ' + a.color + ' talle ' + a.talle + (quien === 'analia' ? ' (al costo)' : ''), cargo: precio, pago: 0};
   S.ctas[quien].push(m); render();
-  try { const r = await grabar(db.from('cuentas').insert({tipo: quien, ...m}).select('id').single()); m.id = r.id; aviso('Anotado.'); } catch (e) {}
+  try { const r = await grabar(db.from('cuentas').insert({tipo: quien, venta_id: v.id, ...m}).select('id').single()); m.id = r.id; m.venta = v.id; render(); aviso('Anotado.'); } catch (e) {}
 }
 // Agrega un movimiento a una cuenta (cliente, empleada o Analía) y lo graba
 function cerrarCta() { ctaCliente = null; corrigiendo = null; render(); }
@@ -3609,7 +3613,7 @@ document.addEventListener('click', ev => {
   if (t.id === 'anular-no') { anulando = null; render(); return; }
   if (t.id === 'anular-ok') {
     const i = $('#anular-motivo'), motivo = i ? i.value.trim() : '';
-    if (motivo.length < 3) { aviso('Escribí por qué se anula la venta.', true); if (i) i.focus(); return; }
+    if (motivo.length < 3) { aviso('Escribí por qué se anula.', true); if (i) i.focus(); return; }
     t.disabled = true; t.textContent = 'Anulando…';
     grabar(db.rpc('anular_venta', {p_id: anulando, p_motivo: motivo})).then(nro => { anulando = null; aviso('Se anuló ' + nro + ' y el artículo volvió al stock.'); return recargar(); }).catch(() => { anulando = null; render(); });
     return;
@@ -3716,9 +3720,9 @@ document.addEventListener('click', ev => {
   if (t.id === 'cli-cerrar') { cerrarCta(); return; }
   if (t.id === 'app-actualizar') { t.disabled = true; recargar().then(() => aviso('Actualizado.')); return; }
   if (t.id === 'cli-pagar') { pagarCuenta(t); return; }
-  if (t.id === 'emp-lleva') { retiroMerca('empleada', $('#emp-art').value, num($('#emp-precio').value)); return; }
+  if (t.id === 'emp-lleva') { if (!$('#emp-art').value) { aviso('Elegí qué se lleva.', true); return; } retiroMerca('empleada', $('#emp-art').value, num($('#emp-precio').value)); return; }
   if (t.id === 'emp-pagar') { const m = num($('#emp-pago').value); if (m > 0) anotarCuenta('empleada', null, {fecha: d2s(HOY), detalle: 'Descontado del sueldo', cargo: 0, pago: m}); return; }
-  if (t.id === 'an-lleva') { const cod = $('#an-art').value; retiroMerca('analia', cod, S.arts[cod] ? S.arts[cod].costo : 0); return; }
+  if (t.id === 'an-lleva') { const cod = $('#an-art').value; if (!cod) { aviso('Elegí qué te llevás.', true); return; } retiroMerca('analia', cod, S.arts[cod] ? S.arts[cod].costo : 0); return; }
   if (t.id === 'an-aportar') { const m = num($('#an-aporte').value); if (m > 0) anotarCuenta('analia', null, {fecha: d2s(HOY), detalle: 'Aporte de afuera', cargo: 0, pago: m}); return; }
   if (t.id === 'copia-bajar') { bajarCopia(); return; }
   if (t.dataset.bcta) { bancoCta = t.dataset.bcta; render(); return; }
