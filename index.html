@@ -123,6 +123,8 @@ tr.ct-rub td { font-weight: 700; font-family: var(--font-display); padding-top: 
 .minimo b { color: var(--ink); font-weight: 600; }
 .modal-fondo { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.42); display: flex; align-items: flex-start; justify-content: center; padding: 6vh 16px 16px; overflow-y: auto; }
 .modal { width: min(760px, 100%); box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+.alta-t { display: flex; flex-direction: column; gap: 2px; font-size: .86rem; }
+.alta-t input[type=number], .alta-t input[type=text] { width: 66px; padding: 8px; }
 .modal-movs { max-height: 42vh; overflow-y: auto; }
 body.con-modal { overflow: hidden; }
 .equi { border: 2px solid var(--accent); background: linear-gradient(180deg, var(--accent-soft), var(--surface) 75%); }
@@ -475,6 +477,10 @@ function textoError(e) {
   if (m.includes('YA_CERRADA')) return 'Esa reserva ya estaba cerrada.';
   if (m.includes('PRECIO_INVALIDO')) return 'Poné un precio mayor a cero.';
   if (m.includes('FECHA_CONTEO')) return 'El día del conteo no puede ser después de hoy.';
+  if (m.includes('YA_EXISTE:')) return 'Ese producto ya está cargado en el talle ' + (m.split('YA_EXISTE:')[1] || '').trim() + '. Buscalo en Stock.';
+  if (m.includes('ALTA_NOMBRE')) return 'Revisá el nombre y el color.';
+  if (m.includes('ALTA_PRECIO')) return 'Revisá el precio: el de efectivo no puede ser mayor que el de lista.';
+  if (m.includes('ALTA_')) return 'Revisá los talles y las unidades.';
   if (m.includes('SIN_CONTEO')) return 'No hay nada contado para ajustar.';
   if (m.includes('SIN_STOCK')) return 'Ese artículo ya no tiene stock: alguien lo vendió recién.';
   if (/fetch|network|Failed/i.test(m)) return 'No hay conexión a internet.';
@@ -491,7 +497,7 @@ async function recargar() {
   if (d2s(new Date()) !== d2s(HOY)) { location.reload(); return; }
   try { await cargar(); ultimaCarga = new Date(); render(); } catch (e) { aviso('No se pudieron traer los datos: ' + textoError(e), true); }
 }
-const editando = () => { const a = document.activeElement; return carrito.length > 0 || ultimo || stockEdit || anulando || corrigiendo || cancelandoRes || (conteo && !conteo.pausa && vistaActual() === 'stock') || (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)); };
+const editando = () => { const a = document.activeElement; return carrito.length > 0 || ultimo || stockEdit || altaProd || anulando || corrigiendo || cancelandoRes || (conteo && !conteo.pausa && vistaActual() === 'stock') || (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)); };
 function bajarCopia() {
   const b = new Blob([JSON.stringify({sistema: 'sistema-del-local', fecha: new Date().toISOString(), datos: S, banco: BANCO})], {type: 'application/json'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'Copia del sistema del local ' + d2s(new Date()) + '.json';
@@ -754,14 +760,14 @@ function renderResultados() {
     const conStock = gs.filter(x => x.some(a => a.stock > 0));
     gs = conStock.filter(x => esTemp(x[0])).slice(0, 4).concat(conStock.filter(x => !esTemp(x[0])).slice(0, 2));
   }
-  if (!gs.length) { box.innerHTML = '<p class="empty">No encontramos ese artículo.</p>'; return; }
+  if (!gs.length) { box.innerHTML = '<p class="empty">No encontramos ese artículo.</p><p style="text-align:center"><button type="button" class="btn" data-alta="vender">Agregarlo como producto nuevo</button></p>'; return; }
   box.innerHTML = (q ? '' : '<p class="small muted">Algunos artículos con stock, de esta temporada y de stock viejo. Escribí para buscar otros.</p>') + gs.map(arts => {
     const a = arts[0], vieja = !esTemp(a);
     const pr = a.precio ? `<span class="small muted">Precio</span> <b class="num">${fmt(a.precio)}</b>${a.ef ? ` <span class="small muted">· Efectivo</span> <b class="num">${fmt(a.ef)}</b>` : ''}` : '<span class="pill warn">Sin precio: preguntale a Analía</span>';
     const precio = vieja ? `${a.temp === 'ART' ? '<span class="pill gray">Artesanales</span>' : `<span class="pill warn">Stock viejo · ${esc(nombreTemp(a.temp))}</span>`} ${pr}${a.precio ? ` <span class="small">· No vender por debajo de <b class="num">${fmt(pisoPrecio(a))}</b></span>` : ''}` : pr;
     return `<div class="prod con-foto">${fotoDe(a)}<div class="prod-info"><div class="spread"><div><b>${esc(a.nombre)}</b> · ${esc(a.color)} <span class="pill gray">${esc(a.rubro)}</span></div><div class="row">${precio}${webTxt(a)}</div></div>
       <div class="talles">${arts.map(x => { const enCarrito = carrito.filter(c => c.cod === x.cod && !c.reserva && !c.dev).length, res = reservadas(x.cod); const quedan = x.stock - res - enCarrito; return `<button type="button" class="talle" data-add="${x.cod}" ${quedan <= 0 ? 'disabled' : ''} aria-label="Agregar talle ${esc(x.talle)}"><b>${esc(x.talle)}</b><small>${quedan <= 0 ? (res ? 'reservado' : 'sin stock') : quedan + ' en stock'}${res && quedan > 0 ? ' · ' + res + ' reserv.' : ''}</small></button>`; }).join('')}</div></div></div>`;
-  }).join('');
+  }).join('') + (q.trim().length > 1 ? '<p class="small muted" style="margin-top:8px">¿No es ninguno de estos? <button type="button" class="btn small" data-alta="vender">Agregar producto nuevo</button></p>' : '');
 }
 // ---------- Varias formas de pago en una venta ----------
 const totalCarrito = () => carrito.reduce((s, c) => s + (c.dev ? -1 : 1) * Math.round(Number(c.precio || 0)), 0);
@@ -1077,7 +1083,7 @@ function vStock() {
   const temps = [...new Set(Object.values(S.arts).filter(a => a.stock > 0).map(a => a.temp))].sort(ordenTemp);
   const an = ROL === 'analia';
   const op = (v, t) => `<option value="${v}" ${stockFiltro.temp === v ? 'selected' : ''}>${esc(t)}</option>`;
-  return `${an ? vHecho() + (informeId ? modalInforme() : '') + pendienteConteo() : ''}<section class="card"><h2>Stock</h2>
+  return `${an ? vHecho() + (informeId ? modalInforme() : '') + pendienteConteo() : ''}<section class="card"><div class="spread"><h2>Stock</h2><button type="button" class="btn" data-alta="stock">Agregar producto</button></div>
     <p class="small muted">Cargado de los Excel de Analía del 30 de noviembre (stock, STOCK - VARIOS e INDUMENTARIA), con las fotos. «Lista web» es el precio normal de la tienda online de Sarkany («Lista web Sofía», el de Sofía Sarkany) y «Promo hoy», lo que cobran hoy con descuento; se actualizan solos todos los días${webFecha()}. «No bajar de» es lo menos que se puede cobrar con tarjeta en un pago sin perder plata: cubre lo que costó, el IVA, Ingresos Brutos y la comisión. En cuotas el mínimo sube; al vender, el sistema avisa si un precio queda por debajo.${an ? ' El costo sale de la factura de Sarkany cuando la hay; si no, está estimado a partir del precio.' : ''}</p>
     <div class="fields">
       <div class="field"><label for="st-q">Buscar</label><input id="st-q" type="search" value="${esc(stockFiltro.q)}" placeholder="Modelo o color"></div>
@@ -1089,6 +1095,105 @@ function vStock() {
     <div id="stock-tabla" style="margin-top:10px"></div></section>`;
 }
 let stockEdit = null;
+// ---- Agregar producto: una ventana aparte, que se abre desde Stock o desde Vender ----
+let altaProd = null;
+const TALLES_RUB = {Calzado: ['35', '36', '37', '38', '39', '40', '41'], Zapatillas: ['35', '36', '37', '38', '39', '40', '41'], Hombre: ['39', '40', '41', '42', '43', '44', '45'], Ropa: ['XS', 'S', 'M', 'L', 'XL', '23', '24', '25', '26', '27', '28', '29', '30', '31']};
+const tallesAlta = r => TALLES_RUB[r] || ['Único'];
+const limpio = x => String(x || '').trim().replace(/\s+/g, ' ').toUpperCase();
+function abrirAlta(desde) {
+  const q = desde === 'vender' ? ($('#buscar') || {}).value || '' : stockFiltro.q || '';
+  altaProd = {desde, nombre: limpio(q), color: '', rubro: 'Calzado', temp: T.cod, precio: '', ef: '', costo: '', cant: {}, otroT: '', otroC: '', foto: null};
+  const d = document.createElement('div'); d.className = 'modal-fondo'; d.id = 'alta-modal';
+  d.addEventListener('click', ev => { if (ev.target === d) ev.stopPropagation(); });
+  document.body.append(d); pintarAlta(); const i = $(altaProd.nombre ? '#al-color' : '#al-nombre'); if (i) i.focus();
+}
+function cerrarAlta() { altaProd = null; const d = $('#alta-modal'); if (d) d.remove(); }
+// Parecidos que ya están cargados, para no cargar dos veces lo mismo.
+function parecidosAlta() {
+  const n = limpio(altaProd.nombre).replace(/[^A-Z0-9]/g, ''); if (n.length < 3) return '';
+  const g = Object.values(gruposTodos()).filter(xs => { const m = xs[0].nombre.toUpperCase().replace(/[^A-Z0-9]/g, ''); return m.length > 2 && (m.includes(n) || n.includes(m)); })
+    .sort((x, y) => (y[0].nombre.toUpperCase() === limpio(altaProd.nombre)) - (x[0].nombre.toUpperCase() === limpio(altaProd.nombre)) || ordenTemp(x[0].temp, y[0].temp)).slice(0, 5);
+  if (!g.length) return '';
+  return `<div class="note"><b>Fijate que no sea uno de estos, que ya están:</b>${g.map(xs => `<div class="small" style="margin-top:4px">${esc(xs[0].nombre)} · ${esc(xs[0].color)} · ${esc(nombreTemp(xs[0].temp))}: ${[...xs].sort((p, q) => ordT(p.talle) - ordT(q.talle)).map(x => `${esc(x.talle)} (${x.stock})`).join(', ')}</div>`).join('')}</div>`;
+}
+function webAlta() {
+  const n = limpio(altaProd.nombre), c = limpio(altaProd.color); if (n.length < 3 || c.length < 2) return '';
+  const k = 'ALTA#' + n + '#' + c, w = webDe({cod: k, talle: '', nombre: n, color: c}); if (!w) return '';
+  const v = w.lista > 0 ? w.lista : w.precio;
+  return `<p class="small">En la ${webEt(w)} de Sarkany está a <b class="num">${fmt(v)}</b>. <button type="button" class="btn small" data-alta-web="${Math.round(v)}">Usar ese precio</button></p>`;
+}
+function pistasAlta() { const b = $('#al-pistas'), w = $('#al-web'); if (b) b.innerHTML = parecidosAlta(); if (w) w.innerHTML = webAlta(); }
+function pintarAlta() {
+  const d = $('#alta-modal'), a = altaProd; if (!d || !a) return;
+  const an = ROL === 'analia', arts = Object.values(S.arts), RUB = ['Calzado', 'Zapatillas', 'Carteras', 'Ropa', 'Accesorios', 'Perfumes'];
+  const rubros = [...new Set(arts.map(x => x.rubro).filter(Boolean))].sort((x, y) => (RUB.indexOf(x) + 1 || 99) - (RUB.indexOf(y) + 1 || 99));
+  const temps = [...new Set(arts.map(x => x.temp).concat([T.cod]))].filter(t => /^((SS|FW)\d\d|ANT|ART)$/.test(t || '')).sort(ordenTemp), colores = [...new Set(arts.map(x => x.color).filter(Boolean))].sort();
+  const txt = (id, k, lab, ph, x = '') => `<div class="field"><label for="${id}">${lab}</label><input id="${id}" type="text" autocomplete="off" data-al="${k}" value="${esc(a[k])}" placeholder="${ph}" ${x}></div>`, monto = 'inputmode="decimal" data-monto', ts = tallesAlta(a.rubro);
+  d.innerHTML = `<section class="card modal" role="dialog" aria-modal="true" aria-labelledby="al-tit"><h2 id="al-tit" style="margin-top:0">Agregar un producto</h2>
+    <p class="small muted">Para algo que está en el local y no vino en ninguna factura cargada.</p>
+    <div class="fields">${txt('al-nombre', 'nombre', 'Modelo', 'Ej.: SARIE', 'maxlength="40"')}${txt('al-color', 'color', 'Color, como en la etiqueta', 'Ej.: NG', 'maxlength="30" list="al-colores"')}<datalist id="al-colores">${colores.map(c => `<option value="${esc(c)}"></option>`).join('')}</datalist></div>
+    <div id="al-pistas"></div>
+    <div class="fields"><div class="field"><label for="al-rubro">Rubro</label><select id="al-rubro" data-al="rubro">${rubros.map(r => `<option${r === a.rubro ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select></div>
+      <div class="field"><label for="al-temp">Temporada</label><select id="al-temp" data-al="temp">${temps.map(t => `<option value="${t}"${t === a.temp ? ' selected' : ''}>${esc(nombreTemp(t))}</option>`).join('')}<option value=""${a.temp ? '' : ' selected'}>Sin temporada</option></select></div></div>
+    <div class="fields">${txt('al-precio', 'precio', 'Precio de lista', '', monto)}${txt('al-ef', 'ef', 'Precio en efectivo', 'Si no tiene, vacío', monto)}${an ? txt('al-costo', 'costo', 'Costo, sin IVA', 'Si no lo sabés, vacío', monto) : ''}</div>
+    <div id="al-web"></div>
+    <div class="small" style="margin:10px 0 4px"><b>Cuántos hay en el local${ts.length > 1 ? ', por talle' : ''}</b>${a.desde === 'vender' ? ' <span class="muted">· contá también el que estás por vender</span>' : ''}</div>
+    <div class="row" style="gap:8px;align-items:end">${ts.map(t => `<label class="alta-t">${esc(t)}<input type="number" min="0" step="1" inputmode="numeric" data-al-t="${esc(t)}" value="${esc(a.cant[t] || '')}"></label>`).join('')}
+      <label class="alta-t">Otro talle<input type="text" autocomplete="off" maxlength="8" data-al="otroT" value="${esc(a.otroT)}"></label><label class="alta-t">Cuántos<input type="number" min="0" step="1" inputmode="numeric" data-al="otroC" value="${esc(a.otroC)}"></label></div>
+    <div class="row" style="gap:10px;margin:12px 0"><label class="btn small" for="al-foto">${a.foto ? 'Cambiar la foto' : 'Agregar foto'}</label><input type="file" id="al-foto" accept="image/*" class="sr"><span class="small muted" id="al-foto-est">${a.foto ? esc(a.foto.name) : 'La foto es opcional: se puede cargar después.'}</span></div>
+    ${an ? '<p class="small muted">Si no ponés el costo, queda estimado y te lo recuerda en Stock.</p>' : ''}
+    <div class="row"><button type="button" class="btn primary" id="al-guardar">${a.desde === 'vender' ? 'Guardar y seguir con la venta' : 'Guardar en Stock'}</button><button type="button" class="btn" id="al-cancelar">Cancelar</button></div></section>`;
+  pistasAlta();
+}
+async function guardarAlta() {
+  const a = altaProd, falta = (id, m) => { const i = $(id); if (i) i.focus(); aviso(m, true); };
+  if (!limpio(a.nombre)) return falta('#al-nombre', 'Falta el modelo.');
+  const p = num(a.precio), ef = num(a.ef) || 0, co = ROL === 'analia' ? num(a.costo) : NaN;
+  if (!(p > 0)) return falta('#al-precio', 'Falta el precio de lista.');
+  if (ef > p) return falta('#al-ef', 'El precio en efectivo no puede ser mayor que el de lista.');
+  const cs = {}; tallesAlta(a.rubro).forEach(t => { const n = parseInt(a.cant[t], 10); if (n > 0) cs[t] = n; });
+  const ot = limpio(a.otroT), oc = parseInt(a.otroC, 10);
+  if (ot && !(oc > 0)) return falta('[data-al="otroC"]', 'Falta cuántos hay del talle ' + ot + '.');
+  if (!ot && oc > 0) return falta('[data-al="otroT"]', 'Falta escribir cuál es el otro talle.');
+  if (ot) cs[ot] = (cs[ot] || 0) + oc;
+  const talles = Object.entries(cs).map(([talle, cant]) => ({talle, cant})), n = talles.reduce((s, t) => s + t.cant, 0);
+  if (!talles.length) return falta('[data-al-t]', 'Poné cuántos hay.');
+  const ya = Object.values(S.arts).filter(x => x.nombre.toUpperCase() === limpio(a.nombre) && x.color.toUpperCase() === limpio(a.color) && x.temp === a.temp && talles.some(t => t.talle.toUpperCase() === x.talle.toUpperCase()));
+  if (ya.length) return falta('#al-nombre', `Ya está cargado: ${ya[0].nombre} ${ya[0].color} talle ${ya.map(x => x.talle).join(', ')}. ${ROL === 'analia' ? 'Corregí la cantidad en Stock, con «Editar».' : 'Si la cantidad está mal, avisale a Analía.'}`);
+  const b = $('#al-guardar'); b.disabled = true; b.textContent = 'Guardando…';
+  let r;
+  try { const {data, error} = await db.rpc('alta_producto', {p: {nombre: limpio(a.nombre), color: limpio(a.color), rubro: a.rubro, temp: a.temp, precio: p, ef, ...(co > 0 ? {costo: co} : {}), talles}}); if (error) throw error; r = data; }
+  catch (e) { aviso('No se guardó: ' + textoError(e), true); if (altaProd) pintarAlta(); return; }
+  let sinFoto = false;
+  if (a.foto) {
+    try {
+      const nombre = 'art/' + (r.nombre + '-' + r.color + '-' + a.temp).normalize('NFD').replace(/[^\w-]+/g, '').toLowerCase() + '-' + Date.now() + '.jpg';
+      const {error} = await db.storage.from('fotos').upload(nombre, await achicarFoto(a.foto), {contentType: 'image/jpeg', upsert: false}); if (error) throw error;
+      const f = await db.rpc('poner_foto', {p_cods: r.cods, p_url: db.storage.from('fotos').getPublicUrl(nombre).data.publicUrl}); if (f.error) throw f.error;
+    } catch (e) { sinFoto = true; }
+  }
+  cerrarAlta(); if (a.desde === 'stock') stockFiltro = {q: r.nombre, rubro: '', temp: ''};
+  await recargar();
+  if (a.desde === 'vender') { const i = $('#buscar'); if (i) { i.value = r.nombre; renderResultados(); } }
+  aviso(`Listo: ${r.nombre} ${r.color} quedó en Stock con ${n} ${n === 1 ? 'unidad' : 'unidades'}.${a.desde === 'vender' ? ' Tocá el talle para venderlo.' : ''}${sinFoto ? ' La foto no se pudo subir: cargala desde Stock.' : ''}`, sinFoto);
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('[data-alta],[data-alta-web],#al-guardar,#al-cancelar'); if (!b) return;
+  if (b.dataset.alta) { abrirAlta(b.dataset.alta); return; }
+  if (!altaProd) return;
+  if (b.dataset.altaWeb) { altaProd.precio = fmtIn(Number(b.dataset.altaWeb)); $('#al-precio').value = altaProd.precio; return; }
+  if (b.id === 'al-cancelar') { cerrarAlta(); return; }
+  guardarAlta();
+});
+['input', 'change'].forEach(tp => document.addEventListener(tp, ev => {
+  const e = ev.target; if (!altaProd || !e || !e.dataset) return;
+  if (e.id === 'al-foto') { if (tp === 'change' && e.files[0]) { altaProd.foto = e.files[0]; $('#al-foto-est').textContent = e.files[0].name; } return; }
+  if (e.dataset.alT) { altaProd.cant[e.dataset.alT] = e.value; return; }
+  if (!e.dataset.al) return;
+  altaProd[e.dataset.al] = e.value;
+  if (e.id === 'al-nombre' || e.id === 'al-color') pistasAlta();
+  if (e.id === 'al-rubro' && tp === 'change') { altaProd.cant = {}; pintarAlta(); $('#al-rubro').focus(); }
+}));
 const claveArt = a => a.nombre + '|' + a.color + '|' + a.temp + '|' + a.grupo;
 const ORD_T = ['XS', 'S', 'M', 'L', 'XL', 'TU'], ordT = t => isNaN(t) ? 100 + ORD_T.indexOf(t) : Number(t);
 function formEdit(xs) {
@@ -1098,6 +1203,7 @@ function formEdit(xs) {
     <div class="fields">
       <div class="field"><label for="ed-precio">Precio de lista</label><input id="ed-precio" type="text" inputmode="decimal" autocomplete="off" data-monto value="${a.precio ? fmtIn(a.precio) : ''}"></div>
       <div class="field"><label for="ed-ef">Precio en efectivo</label><input id="ed-ef" type="text" inputmode="decimal" autocomplete="off" data-monto value="${a.ef ? fmtIn(a.ef) : ''}" placeholder="Si no tiene, vacío"></div>
+      <div class="field"><label for="ed-costo">Costo, sin IVA</label><input id="ed-costo" type="text" inputmode="decimal" autocomplete="off" data-monto value="${a.costo > 0 && !a.costoEst ? fmtIn(a.costo) : ''}" placeholder="${a.costo > 0 ? 'Estimado: ' + fmtP(a.costo) : 'Falta cargarlo'}"></div>
       <div class="field"><label for="ed-temp">Temporada</label><select id="ed-temp"><option value="">Sin temporada</option>${temps.map(t => `<option value="${esc(t)}"${t === a.temp ? ' selected' : ''}>${esc(nombreTemp(t))}</option>`).join('')}</select></div>
     </div>
     <div class="small" style="margin:10px 0 4px"><b>Unidades en el local, por talle</b></div>
@@ -1440,9 +1546,9 @@ function renderStock() {
   ${lista.map(xs => { const a = xs[0], vieja = !esTemp(a), st = xs.reduce((t, x) => t + x.stock, 0);
     const talles = xs.filter(x => x.stock > 0).map(x => `<span class="tl">${esc(x.talle)}<b>${x.stock}</b>${reservadas(x.cod) ? `<small class="muted">${reservadas(x.cod)} reserv.</small>` : ''}</span>`).join('') || '<span class="muted">sin stock</span>';
     const meses = a.sk || iniTemp(a.temp) ? Math.max(0, Math.round(mesesEntre(s2d(a.ingreso), HOY))) + ' meses' : '—';
-    return `<tr><td class="fcell">${fotoDe(a)}${a.foto ? '' : `<button type="button" class="btn small" data-foto-cargar="${esc(claveArt(a))}" style="margin-top:4px">Cargar foto</button>`}</td><td><b>${esc(a.nombre)}</b> · ${esc(a.color)}${descHtml(a)}<div class="row small" style="gap:6px;margin-top:3px">${vieja ? `<span class="pill warn">${esc(nombreTemp(a.temp))}</span>` : `<span class="pill gray">${esc(T.nombre)}</span>`}<span class="muted">${esc(a.rubro)}</span>${an && xs.some(x => x.controlado) ? (u => `<span class="pill contado" title="Último control de stock de este artículo: ${fechaCorta(u)}">✓ Contado ${u === d2s(HOY) ? 'hoy' : u === d2s(addDays(HOY, -1)) ? 'ayer' : 'el ' + fechaCorta(u)}</span>`)(xs.map(x => x.controlado).filter(Boolean).sort().pop()) : ''}${an ? `<button type="button" class="btn small" data-editar-art="${esc(claveArt(a))}" aria-label="Editar ${esc(a.nombre + ' ' + a.color)}">${stockEdit === claveArt(a) ? 'Cerrar' : 'Editar'}</button>` : ''}</div>${an && a.obs && a.obs.length ? `<div class="revisar small"><b>Revisar:</b> ${a.obs.map(esc).join('. ')}.<div class="cod">Venía del Excel: ${esc(a.hoja)}</div></div>` : ''}</td>
+    return `<tr><td class="fcell">${fotoDe(a)}${a.foto ? '' : `<button type="button" class="btn small" data-foto-cargar="${esc(claveArt(a))}" style="margin-top:4px">Cargar foto</button>`}</td><td><b>${esc(a.nombre)}</b> · ${esc(a.color)}${descHtml(a)}<div class="row small" style="gap:6px;margin-top:3px">${vieja ? `<span class="pill warn">${esc(nombreTemp(a.temp))}</span>` : `<span class="pill gray">${esc(T.nombre)}</span>`}<span class="muted">${esc(a.rubro)}</span>${an && xs.some(x => x.controlado) ? (u => `<span class="pill contado" title="Último control de stock de este artículo: ${fechaCorta(u)}">✓ Contado ${u === d2s(HOY) ? 'hoy' : u === d2s(addDays(HOY, -1)) ? 'ayer' : 'el ' + fechaCorta(u)}</span>`)(xs.map(x => x.controlado).filter(Boolean).sort().pop()) : ''}${an ? `<button type="button" class="btn small" data-editar-art="${esc(claveArt(a))}" aria-label="Editar ${esc(a.nombre + ' ' + a.color)}">${stockEdit === claveArt(a) ? 'Cerrar' : 'Editar'}</button>` : ''}</div>${an && a.obs && a.obs.length ? `<div class="revisar small"><b>Revisar:</b> ${a.obs.map(esc).join('. ')}.<div class="cod">${/^Cargado a mano/.test(a.hoja || '') ? esc(a.hoja) : 'Venía del Excel: ' + esc(a.hoja)}</div></div>` : ''}</td>
     <td><div class="tls">${talles}</div></td><td class="num">${st === 0 ? '<span class="muted">0</span>' : st}</td>
-    <td class="num">${a.precio ? fmt(a.precio) : '<span class="muted">Sin precio</span>'}${webDe(a) ? `${webStock(webDe(a))}${an && difWeb(a) ? `<div class="small" style="color:var(--warn)">La lista de la web es otra</div>` : ''}` : ''}${a.ef ? `<div class="small muted">Efectivo ${fmt(a.ef)}</div>` : ''}${a.costo > 0 ? `<div class="small minimo">No bajar de <b>${fmtP(pisoPrecio(a))}</b></div>${an ? `<div class="small muted">3 cuotas ${fmtP(pisoPrecio(a, 'tarjeta', 'B', 3))} · 6 cuotas ${fmtP(pisoPrecio(a, 'tarjeta', 'B', 6))}</div><div class="small muted">Efectivo ${fmtP(pisoPrecio(a, 'efectivo', 'I'))}</div>` : ''}` : ''}</td>${an ? `<td class="num">${a.costo ? fmt(a.costo) : '—'}<div class="small muted">${a.costoEst ? 'estimado' : 'de la factura'}</div></td><td class="num">${meses}</td>` : ''}</tr>${an && stockEdit === claveArt(a) ? formEdit(xs) : ''}`; }).join('')}
+    <td class="num">${a.precio ? fmt(a.precio) : '<span class="muted">Sin precio</span>'}${webDe(a) ? `${webStock(webDe(a))}${an && difWeb(a) ? `<div class="small" style="color:var(--warn)">La lista de la web es otra</div>` : ''}` : ''}${a.ef ? `<div class="small muted">Efectivo ${fmt(a.ef)}</div>` : ''}${a.costo > 0 ? `<div class="small minimo">No bajar de <b>${fmtP(pisoPrecio(a))}</b></div>${an ? `<div class="small muted">3 cuotas ${fmtP(pisoPrecio(a, 'tarjeta', 'B', 3))} · 6 cuotas ${fmtP(pisoPrecio(a, 'tarjeta', 'B', 6))}</div><div class="small muted">Efectivo ${fmtP(pisoPrecio(a, 'efectivo', 'I'))}</div>` : ''}` : ''}</td>${an ? `<td class="num">${a.costo ? fmt(a.costo) : '—'}<div class="small muted">${a.costoEst ? 'estimado' : /^Cargado a mano/.test(a.hoja || '') ? 'confirmado' : 'de la factura'}</div></td><td class="num">${meses}</td>` : ''}</tr>${an && stockEdit === claveArt(a) ? formEdit(xs) : ''}`; }).join('')}
   </tbody></table></div>`;
 }
 
@@ -3716,12 +3822,12 @@ document.addEventListener('click', ev => {
   if (t.id === 'ed-cancelar') { stockEdit = null; renderStock(); return; }
   if (t.id === 'ed-guardar') {
     const xs = Object.values(S.arts).filter(a => claveArt(a) === stockEdit); if (!xs.length) return;
-    const p = num($('#ed-precio').value), ef = num($('#ed-ef').value) || 0, tp = $('#ed-temp').value;
+    const p = num($('#ed-precio').value), ef = num($('#ed-ef').value) || 0, tp = $('#ed-temp').value, co = num($('#ed-costo').value), conCosto = co > 0 ? {costo: co, costo_est: false} : {}, obsQ = a => co > 0 ? [] : (a.obs || []).filter(o => /^Falta cargar el costo/.test(o));
     if (!(p > 0)) { $('#ed-precio').focus(); aviso('Falta el precio de lista.', true); return; }
     const cambios = [...document.querySelectorAll('[data-ed-cod]')].map(i => { const a = S.arts[i.dataset.edCod], q = parseInt(i.value, 10); return {a, q: q >= 0 ? q : a.stock}; }).filter(x => x.a);
-    cambios.forEach(({a, q}) => Object.assign(a, {precio: p, ef, temp: tp, stock: q, obs: []}));
+    cambios.forEach(({a, q}) => Object.assign(a, {precio: p, ef, temp: tp, stock: q, obs: obsQ(a)}, co > 0 ? {costo: co, costoEst: false} : {}));
     stockEdit = null; renderStock();
-    Promise.all(cambios.map(({a, q}) => grabar(db.from('articulos').update({precio: p, ef, temp: tp || null, stock: q, obs: []}).eq('cod', a.cod)))).then(() => aviso('Guardado.')).catch(() => {});
+    Promise.all(cambios.map(({a, q}) => grabar(db.from('articulos').update({precio: p, ef, temp: tp || null, stock: q, obs: a.obs, ...conCosto}).eq('cod', a.cod)))).then(() => aviso('Guardado.')).catch(() => {});
     return;
   }
   if (t.dataset.borrarGasto) { const i = S.gastos.findIndex(g => g.id === t.dataset.borrarGasto); if (i >= 0) { const [g] = S.gastos.splice(i, 1); render(); grabar(db.from('gastos').delete().eq('id', g.id)).catch(() => {}); } return; }
