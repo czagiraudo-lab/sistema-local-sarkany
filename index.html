@@ -85,6 +85,7 @@ textarea { font: inherit; }
 :root[data-theme="dark"] .proy { --p-real: #3FB384; --p-ritmo: #E07A3A; --p-techo: #6F8FE6; }
 .proy svg { width: 100%; height: auto; display: block; overflow: visible; touch-action: pan-y; }
 .proy .frase { font-size: 1.08rem; margin: 4px 0 8px; }
+.proy .frase b { white-space: nowrap; }
 .proy .leyenda { display: flex; gap: 6px 18px; flex-wrap: wrap; font-size: .85rem; color: var(--muted); margin: 0 0 6px; }
 .proy .leyenda i { display: inline-block; width: 24px; height: 0; border-top: 2.5px solid; vertical-align: middle; margin-right: 6px; }
 .proy .leyenda i.pt { border-top-style: dashed; }
@@ -1523,7 +1524,7 @@ function vTemporada() {
   const sugTot = rubros.reduce((s, x) => s + x.sug, 0), sugCosto = rubros.reduce((s, x) => s + x.sug * costoProm(x.r), 0), cTot = rubros.reduce((s, x) => s + x.c, 0);
   const celdaSug = x => `<td class="num">${haySug ? `<b>${x.sug}</b>` : '—'}</td>`, agotado = x => haySug && x.agot ? '<div class="small muted">Se agotó</div>' : '';
   return `<section class="card"><div class="spread"><h2>${esc(T.nombre)}</h2><span class="pill gray">Día ${diasEntre(T.ini, HOY) + 1} de ${e.dias}</span></div>
-    ${completo ? `${graficoProy(false)}<p class="muted" style="margin-top:14px">Cuenta sólo la mercadería de esta temporada. Lo que vendés de stock viejo va abajo, en el resultado general. Todo sin IVA.</p>
+    ${completo ? `${graficoProy(false)}<p class="muted" style="margin-top:14px">De acá para abajo cuenta sólo la mercadería de esta temporada. Lo que vendés de stock viejo va abajo, en el resultado general. Todo sin IVA.</p>
     <div class="tablewrap"><table><tbody>
       <tr><td>Ventas de la temporada</td><td class="num">${fmt(a.neto)}</td></tr>
       <tr class="sub"><td>Lo que te costó esa mercadería</td><td class="num">${fmt(-a.costo)}</td></tr>
@@ -3469,15 +3470,17 @@ function datosProy() {
   const stockT = Object.values(S.arts).filter(esTemp).reduce((s, x) => s + x.stock * x.costo, 0);
   const pDias = diasEntre(T.ini, HOY) + 1, pRest = Math.max(0, diasEntre(HOY, T.fin)), gRest = Math.max(0, e.gTot - g.total);
   const xCosto = a.costo > 0 ? a.margen / a.costo : 0, costoRitmo = Math.min(stockT, a.costo * pRest / pDias);
-  return {a, res, dias: e.dias, pDias, pRest, finRitmo: res + costoRitmo * xCosto - gRest, finTodo: res + stockT * xCosto - gRest};
+  // Todo el local: lo de la temporada más lo que dejó la mercadería vieja, que sigue al ritmo promedio.
+  const mv = e.todo.margen - a.margen, resG = res + mv, finG = res + costoRitmo * xCosto - gRest + mv + mv * pRest / pDias;
+  return {a, res, resG, finG, dias: e.dias, pDias, pRest, finRitmo: res + costoRitmo * xCosto - gRest, finTodo: res + stockT * xCosto - gRest};
 }
 function serieReal() {
-  const pts = [], cache = {}; let acum = 0;
+  const pts = [], cache = {}; let acum = 0, todo = 0;
   for (let d = new Date(T.ini); d <= HOY; d = addDays(d, 1)) {
     const k = d.getFullYear() * 12 + d.getMonth();
     if (!(k in cache)) { const gm = gastoMes(d.getFullYear(), d.getMonth()), dim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); cache[k] = (gm.fijos + gm.emp + gm.empSac + gm.an + gm.anSac) / dim; }
-    acum += analizar(d, d, esTemp).margen - cache[k];
-    pts.push({d: new Date(d), v: acum});
+    acum += analizar(d, d, esTemp).margen - cache[k]; todo += analizar(d, d, () => true).margen - cache[k];
+    pts.push({d: new Date(d), v: acum, g: todo});
   }
   return pts;
 }
@@ -3487,7 +3490,7 @@ function graficoProy(conTitulo) {
   const real = serieReal(), angosto = window.innerWidth < 600, W = angosto ? 360 : 760, H = angosto ? 260 : 270, ml = angosto ? 46 : 58, mr = angosto ? 104 : 150, mt = 16, mb = 30;
   const t0 = T.ini.getTime(), t1 = T.fin.getTime(), th = real[real.length - 1].d.getTime();
   const x = d => ml + ((d.getTime ? d.getTime() : d) - t0) / (t1 - t0) * (W - ml - mr);
-  const vals = real.map(q => q.v).concat([p.finRitmo, p.finTodo, 0]);
+  const vals = real.flatMap(q => [q.v, q.g]).concat([p.finRitmo, p.finTodo, p.finG, 0]);
   let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || 1e6; lo -= pad; hi += pad;
   const y = v => mt + (hi - v) / (hi - lo) * (H - mt - mb), n1 = v => v.toFixed(1);
   const paso = [1e6, 2e6, 5e6, 1e7, 2e7, 5e7].find(s => (hi - lo) / s <= 6) || 1e8;
@@ -3499,12 +3502,14 @@ function graficoProy(conTitulo) {
   for (let d = new Date(T.ini.getFullYear(), T.ini.getMonth() + 1, 1); d <= T.fin; d = new Date(d.getFullYear(), d.getMonth() + 1, 1))
     ejes += `<line x1="${n1(x(d))}" x2="${n1(x(d))}" y1="${H - mb}" y2="${H - mb + 5}" stroke="var(--line)"/><text x="${n1(x(d))}" y="${H - 8}" text-anchor="middle" font-size="12" fill="var(--muted)">${MESES[d.getMonth()].slice(0, 3)}</text>`;
   const xh = x(th), yh = y(p.res), xf = x(t1);
-  const linea = 'M' + real.map(q => n1(x(q.d)) + ',' + n1(y(q.v))).join(' L');
+  const linea = 'M' + real.map(q => n1(x(q.d)) + ',' + n1(y(q.v))).join(' L'), lineaG = 'M' + real.map(q => n1(x(q.d)) + ',' + n1(y(q.g))).join(' L'), yg = y(p.resG);
   // Etiquetas al final de cada proyección, separadas si quedan muy cerca.
-  let yT = y(p.finTodo), yR = y(p.finRitmo); if (Math.abs(yT - yR) < 34) { const m = (yT + yR) / 2, s = yT <= yR ? -1 : 1; yT = m + s * 17; yR = m - s * 17; }
+  const ets = [{v: p.finG, nom: 'Todo el local'}, {v: p.finTodo, nom: angosto ? 'Nueva, toda' : 'Nueva, si sale toda'}, {v: p.finRitmo, nom: angosto ? 'Nueva, al ritmo' : 'Nueva, a este ritmo'}].map(q => ({...q, y: y(q.v)})).sort((a, b) => a.y - b.y);
+  for (let k = 1; k < ets.length; k++) ets[k].y = Math.max(ets[k].y, ets[k - 1].y + 34);
+  const pasa = ets[ets.length - 1].y - (H - mb - 8); if (pasa > 0) { ets[ets.length - 1].y -= pasa; for (let k = ets.length - 2; k >= 0; k--) ets[k].y = Math.min(ets[k].y, ets[k + 1].y - 34); }
   const etiqueta = (yy, nom, val) => `<text x="${n1(xf + 10)}" y="${n1(yy - 3)}" font-size="12" fill="var(--muted)">${nom}</text><text x="${n1(xf + 10)}" y="${n1(yy + 13)}" font-size="14" font-weight="700" fill="var(--ink)">${val}</text>`;
-  PROY = {W, ml, mr, t0, t1, th, real, res: p.res, finRitmo: p.finRitmo, finTodo: p.finTodo};
-  const svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Resultado de la temporada día por día y proyección al ${fechaLarga(T.fin)}: hoy ${mill(p.res)}, al ritmo de hoy ${mill(p.finRitmo)}, si se vende todo ${mill(p.finTodo)}">
+  PROY = {W, ml, mr, t0, t1, th, real, resG: p.resG, finG: p.finG, res: p.res, finRitmo: p.finRitmo, finTodo: p.finTodo};
+  const svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Resultado de la temporada día por día y proyección al ${fechaLarga(T.fin)}: todo el local va ${mill(p.resG)} y cerraría en ${mill(p.finG)}; la mercadería nueva sola va ${mill(p.res)}, al ritmo de hoy ${mill(p.finRitmo)}, si se vende toda ${mill(p.finTodo)}">
     ${ejes}
     <polygon points="${n1(xh)},${n1(yh)} ${n1(xf)},${n1(y(p.finTodo))} ${n1(xf)},${n1(y(p.finRitmo))}" fill="var(--p-techo)" opacity=".10"/>
     <line x1="${n1(xh)}" y1="${mt}" x2="${n1(xh)}" y2="${H - mb}" stroke="var(--muted)" stroke-dasharray="2 4"/>
@@ -3512,19 +3517,24 @@ function graficoProy(conTitulo) {
     <path d="M${n1(xh)},${n1(yh)} L${n1(xf)},${n1(y(p.finTodo))}" stroke="var(--p-techo)" stroke-width="2.5" stroke-dasharray="7 5" fill="none" stroke-linecap="round"/>
     <path d="M${n1(xh)},${n1(yh)} L${n1(xf)},${n1(y(p.finRitmo))}" stroke="var(--p-ritmo)" stroke-width="2.5" stroke-dasharray="7 5" fill="none" stroke-linecap="round"/>
     <path d="${linea}" stroke="var(--p-real)" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M${n1(xh)},${n1(yg)} L${n1(xf)},${n1(y(p.finG))}" stroke="var(--ink)" stroke-width="2.5" stroke-dasharray="7 5" fill="none" stroke-linecap="round"/>
+    <path d="${lineaG}" stroke="var(--ink)" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${n1(xh)}" cy="${n1(yg)}" r="5" fill="var(--ink)" stroke="var(--surface)" stroke-width="2"/>
+    <circle cx="${n1(xf)}" cy="${n1(y(p.finG))}" r="4.5" fill="var(--ink)" stroke="var(--surface)" stroke-width="2"/>
     <circle cx="${n1(xh)}" cy="${n1(yh)}" r="5" fill="var(--p-real)" stroke="var(--surface)" stroke-width="2"/>
     <circle cx="${n1(xf)}" cy="${n1(y(p.finTodo))}" r="4.5" fill="var(--p-techo)" stroke="var(--surface)" stroke-width="2"/>
     <circle cx="${n1(xf)}" cy="${n1(y(p.finRitmo))}" r="4.5" fill="var(--p-ritmo)" stroke="var(--surface)" stroke-width="2"/>
-    ${etiqueta(yT, 'Si se vende todo', mill(p.finTodo))}${etiqueta(yR, 'Al ritmo de hoy', mill(p.finRitmo))}
+    ${ets.map(q => etiqueta(q.y, q.nom, mill(q.v))).join('')}
     <line class="cruz" x1="0" x2="0" y1="${mt}" y2="${H - mb}" stroke="var(--ink)" stroke-width="1" opacity="0"/>
     <rect class="zona" x="${ml}" y="${mt}" width="${W - ml - mr}" height="${H - mt - mb}" fill="transparent"/>
   </svg>`;
   const titulo = conTitulo ? `<div class="spread"><h3>Cómo viene la temporada</h3><span class="pill gray">Día ${p.pDias} de ${p.dias}</span></div>` : '';
   return `<div class="proy">${titulo}
-    <p class="frase">Hoy la temporada va <b>${mill(p.res)}</b>. Al ${fechaLarga(T.fin)} debería cerrar entre <b>${mill(p.finRitmo)}</b> y <b>${mill(p.finTodo)}</b>.</p>
-    <div class="leyenda"><span><i style="border-color:var(--p-real)"></i>Resultado hasta hoy</span><span><i class="pt" style="border-color:var(--p-techo)"></i>Si se vende todo a los precios de hoy</span><span><i class="pt" style="border-color:var(--p-ritmo)"></i>Si se sigue vendiendo al ritmo de hoy</span></div>
+    <p class="frase">Contando todas las ventas, el local va <b>${mill(p.resG)}</b>. Si sigue a este ritmo, al ${fechaLarga(T.fin)} cerraría cerca de <b>${mill(p.finG)}</b>.</p>
+    <p class="muted" style="margin:-4px 0 8px">La mercadería nueva sola va ${mill(p.res)} y cerraría entre ${mill(p.finRitmo)} y ${mill(p.finTodo)}.</p>
+    <div class="leyenda"><span><i style="border-color:var(--ink)"></i>Todo el local: mercadería nueva y vieja</span><span><i style="border-color:var(--p-real)"></i>Sólo la mercadería nueva</span><span><i class="pt" style="border-color:var(--p-techo)"></i>Nueva, si se vende toda a los precios de hoy</span><span><i class="pt" style="border-color:var(--p-ritmo)"></i>Nueva, si sigue a este ritmo</span></div>
     ${svg}
-    <p class="small muted">La línea llena es lo que dejaron las ventas menos los gastos y los sueldos, sumado día por día. Las punteadas muestran hasta dónde puede llegar al cierre. Lo real debería caer en la zona sombreada, y diciembre suele empujar hacia arriba. Pasá el mouse por el gráfico para ver cada día.</p>
+    <p class="small muted">Las líneas llenas son lo que dejaron las ventas menos los gastos y los sueldos, sumado día por día. Las dos restan los mismos gastos: la más gruesa cuenta todo lo que se vende y la verde, sólo la mercadería de esta temporada. Las punteadas muestran hasta dónde puede llegar cada una al cierre. Pasá el mouse por el gráfico para ver cada día.</p>
     <div class="tip"></div></div>`;
 }
 document.addEventListener('mousemove', ev => {
@@ -3537,10 +3547,10 @@ document.addEventListener('mousemove', ev => {
   const t = P.t0 + (sx - P.ml) / (P.W - P.ml - P.mr) * (P.t1 - P.t0), d = new Date(t); d.setHours(0, 0, 0, 0);
   if (d.getTime() <= P.th) {
     const q = P.real.find(q => q.d.getTime() >= d.getTime()) || P.real[P.real.length - 1];
-    tip.innerHTML = `<b>${fechaLarga(q.d)}</b><br>Resultado acumulado: ${mill(q.v)}`;
+    tip.innerHTML = `<b>${fechaLarga(q.d)}</b><br>Todo el local: ${mill(q.g)}<br>Sólo la nueva: ${mill(q.v)}`;
   } else {
     const f = (t - P.th) / (P.t1 - P.th);
-    tip.innerHTML = `<b>${fechaLarga(d)}</b> · proyección<br>Si se vende todo: ${mill(P.res + (P.finTodo - P.res) * f)}<br>Al ritmo de hoy: ${mill(P.res + (P.finRitmo - P.res) * f)}`;
+    tip.innerHTML = `<b>${fechaLarga(d)}</b> · proyección<br>Todo el local: ${mill(P.resG + (P.finG - P.resG) * f)}<br>Nueva, si se vende toda: ${mill(P.res + (P.finTodo - P.res) * f)}<br>Nueva, a este ritmo: ${mill(P.res + (P.finRitmo - P.res) * f)}`;
   }
   const bx = box.getBoundingClientRect(); tip.style.display = 'block';
   let left = ev.clientX - bx.left + 14; if (left + tip.offsetWidth > bx.width) left = ev.clientX - bx.left - tip.offsetWidth - 14;
